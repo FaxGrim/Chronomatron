@@ -30,26 +30,26 @@ The batch build writes timing and utilization reports under `build/reports/`. Th
 | --- | --- | --- |
 | Choose seed at the menu | SW10–SW8, a 3-bit value (SW8 is the least significant bit) | F1–F8 select seeds 0–7 |
 | Start, continue, or retry | BTND | Enter |
-| Return to the seed menu | BTNC | R |
-| Select a color during the answer phase | Flip SW0–SW7 from OFF to ON | Top-row keys 1–8 |
+| Return to the seed menu | BTNC | Escape |
+| Select a color during the answer phase | Flip SW0–SW7 from OFF to ON | Q, W, E, R, A, S, D, F |
 | Reset all stats and return to the menu | CPU RESET | — |
 
 1. Select a seed and press **BTND** or **Enter**. The selected seed remains fixed throughout the run. At the menu, a change to the seed switches takes over from a keyboard selection.
 2. Set all eight color switches to **OFF**. Wait for the countdown and watch all eight colors. The display time drops by 100 ms per level through level 6, then by 200 ms per level through Ultrasequencer. There is a 180 ms gap between colors.
-3. At **YOUR TURN**, enter each color once. A flipped switch can stay ON until the end of the round. Keyboard and switch inputs can be mixed. The palette on VGA is labeled with switch numbers, so palette number 0 corresponds to SW0 or keyboard key 1. Inputs for a color already accepted are ignored. If two new color events arrive on the same clock cycle, the game offers to replay that level.
-4. After eight inputs, a correct answer clears the level. Lower the color switches and press **BTND** or **Enter** for the next level. A wrong answer shows the first wrong position (1–8). Press **BTND** or **Enter** to retry from level 1 with the same seed. Clearing level 8 shows **GAME COMPLETED**.
-5. **Streak** is the number of consecutive level clears in the current run. **Total Wins** counts all level clears since power-on or CPU reset, including clears on retries, and saturates at 999. Returning to the seed menu clears the streak and keeps Total Wins.
+3. At **YOUR TURN**, enter each color once. A flipped switch can stay ON until the end of the round. Keyboard and switch inputs can be mixed. The palette on VGA is labeled with switch numbers, so palette number 0 corresponds to SW0 or Q, palette 1 to SW1 or W, and so on. Inputs for a color already accepted are ignored. If two new color events arrive on the same clock cycle, the game offers to replay that level.
+4. Three hearts are shown in the upper-right corner. After eight inputs, a correct answer clears the level. Lower the color switches and press **BTND** or **Enter** for the next level. A wrong answer shows the first wrong position (1–8) and costs one heart. Press **BTND** or **Enter** to retry from level 1 with the same seed while hearts remain. Losing the third heart shows **GAME OVER**; press **BTND** or **Enter** to start a new run with three hearts. Clearing level 8 shows **GAME COMPLETED**.
+5. **Streak** is the number of consecutive level clears in the current run. **Total Wins** counts all level clears since power-on or CPU reset, including clears on retries, and saturates at 999. Returning to the seed menu clears the streak and restores three hearts while keeping Total Wins.
 
 | Color ID | Switch | Key | Color |
 | ---: | --- | ---: | --- |
-| 0 | SW0 | 1 | Red |
-| 1 | SW1 | 2 | Blue |
-| 2 | SW2 | 3 | Yellow |
-| 3 | SW3 | 4 | Green |
-| 4 | SW4 | 5 | Purple |
-| 5 | SW5 | 6 | Orange |
-| 6 | SW6 | 7 | Cyan |
-| 7 | SW7 | 8 | Pink |
+| 0 | SW0 | Q | Red |
+| 1 | SW1 | W | Blue |
+| 2 | SW2 | E | Yellow |
+| 3 | SW3 | R | Green |
+| 4 | SW4 | A | Purple |
+| 5 | SW5 | S | Orange |
+| 6 | SW6 | D | Cyan |
+| 7 | SW7 | F | Pink |
 
 | Level | Name | Color time |
 | ---: | --- | ---: |
@@ -87,13 +87,13 @@ The tool verifies that all 64 patterns are distinct permutations of color IDs 0�
 | --- | --- |
 | `chronomatron_top` | Board wiring, reset synchronization, seed selection, input merging and outputs |
 | `clock_timer` | 1 ms game/input/display enable and 25 MHz-equivalent pixel enable from the 100 MHz clock |
-| `game_fsm` | Menu, preparation, countdown, color display, answer entry, checking and results |
+| `game_fsm` | Menu, preparation, countdown, color display, answer entry, checking, three lives and game over |
 | `sequence_rom` | 64 fixed 24-bit patterns, addressed by the 3-bit seed and 3-bit level index |
 | `input_debouncer` | Two-flop synchronization, 12 ms debounce and rising-edge detection for the board controls |
 | `ps2_receiver`, `keyboard_controls` | Validate PS/2 frames and decode key presses/releases, suppressing held-key repeats |
 | `answer_buffer`, `answer_checker` | Store 8 ordered color IDs in 24 bits, compare against ROM, report the first mismatch |
 | `score_tracker` | Streak and BCD Total Wins counters |
-| `vga_sync`, `game_renderer`, `font5x7` | 640 × 480 analog VGA at about 59.5 Hz, with frame-coherent game status, text and colors |
+| `vga_sync`, `game_renderer`, `font5x7` | 640 × 480 analog VGA at about 59.5 Hz, with frame-coherent game status, hearts, text and colors |
 | `sevenseg_driver` | Multiplex the board's eight active-low digits |
 
 The ROM stores `8 × 8 × 8 × 3 = 1,536` bits of logical data. Within each word, the first color is in bits `[2:0]`. The answer buffer uses the same order. VGA expands a 3-bit color ID to 4 bits for each of red, green and blue. All sequential logic uses the 100 MHz clock. Clock enables set the pace of the game and advance the VGA counters every fourth cycle.
@@ -111,7 +111,7 @@ In the GUI, **Run Simulation → Run Behavioral Simulation** runs the game testb
 - `sim/tb_chronomatron.sv` runs all 64 levels using switches and covers keyboard and mixed input, repeats, bad parity, switch bounce, simultaneous inputs, seed locking, wrong-position reporting and score/reset behavior.
 - `sim/tb_video.sv` checks a full 800 × 525 raster, sync pulses, active pixels, palette, frame snapshots, and the seven-segment multiplexer.
 
-Delivery verification used Verilator for both testbenches and JavaScript DOM tests for all 64 solver selections. Vivado implementation/timing and the actual board, monitor and keyboard combination should be checked on the target hardware. For a first board check, play Seed 0 Level 1 using the expected order above. Then repeat using keys 1–8, and try a round with positions 3 and 4 swapped to verify `WRONG AT 3` and `E3`.
+Delivery verification used Verilator for both testbenches and JavaScript DOM tests for all 64 solver selections. Vivado implementation/timing and the actual board, monitor and keyboard combination should be checked on the target hardware. For a first board check, play Seed 0 Level 1 using the expected order above. Then repeat using Q, W, E, R, A, S, D and F, and try a round with positions 3 and 4 swapped to verify `WRONG AT 3` and `E3`.
 
 ## References
 

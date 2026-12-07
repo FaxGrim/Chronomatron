@@ -100,14 +100,14 @@ module tb_chronomatron;
         input [2:0] color;
         begin
             case (color)
-                0: scan_code = 8'h16;
-                1: scan_code = 8'h1e;
-                2: scan_code = 8'h26;
-                3: scan_code = 8'h25;
-                4: scan_code = 8'h2e;
-                5: scan_code = 8'h36;
-                6: scan_code = 8'h3d;
-                7: scan_code = 8'h3e;
+                0: scan_code = 8'h15;
+                1: scan_code = 8'h1d;
+                2: scan_code = 8'h24;
+                3: scan_code = 8'h2d;
+                4: scan_code = 8'h1c;
+                5: scan_code = 8'h1b;
+                6: scan_code = 8'h23;
+                7: scan_code = 8'h2b;
             endcase
         end
     endfunction
@@ -212,6 +212,11 @@ module tb_chronomatron;
             $fatal(1, "Bad parity should be ignored");
         tap_key(8'h83); // F7 -> seed 6
         if (dut.menu_seed !== 3'd6 || !led[15]) $fatal(1, "Keyboard seed selection failed");
+        for (position = 0; position < 8; position = position + 1) begin
+            tap_key(scan_code(position[2:0]));
+            if (dut.keyboard.key_index !== position[4:0])
+                $fatal(1, "Color key mapping failed at color %0d", position);
+        end
 
         sw[0] = 1;
         ticks(SETTLE);
@@ -225,7 +230,7 @@ module tb_chronomatron;
 
         // Bounce shorter than the threshold and unrelated keys never become answers.
         sw[7] = 1; ticks(12); sw[7] = 0; ticks(SETTLE);
-        tap_key(8'h1c);
+        tap_key(8'h32);
         if (dut.answer_count !== 0) $fatal(1, "Bounce or unmapped key accepted");
 
         // Accept keyboard and switches in one round, deduplicate repeat and same color.
@@ -267,15 +272,41 @@ module tb_chronomatron;
             flip_switch(duplicate_id);
         end
         wait_for_state(`CM_WRONG);
-        if (dut.failed_at !== 3 || dut.streak !== 0 || dut.total_wins !== 12'h065)
+        if (dut.failed_at !== 3 || dut.streak !== 0 || dut.total_wins !== 12'h065 ||
+            dut.lives !== 2)
             $fatal(1, "Wrong position/score mismatch");
+        for (row = 0; row < 2; row = row + 1) begin
+            sw[7:0] = 0; ticks(SETTLE);
+            press_button(0);
+            wait_for_state(`CM_INPUT);
+            if (dut.level !== 0 || dut.run_seed !== 6)
+                $fatal(1, "Failure did not restart from level 1 with the same seed");
+            pattern = dut.expected;
+            for (position = 0; position < 8; position = position + 1) begin
+                case (position)
+                    2: duplicate_id = pattern[11:9];
+                    3: duplicate_id = pattern[8:6];
+                    default: duplicate_id = pattern[position*3 +: 3];
+                endcase
+                flip_switch(duplicate_id);
+            end
+            if (row == 0) begin
+                wait_for_state(`CM_WRONG);
+                if (dut.lives !== 1)
+                    $fatal(1, "Second failure did not leave one heart");
+            end else begin
+                wait_for_state(`CM_GAME_OVER);
+                if (dut.lives !== 0)
+                    $fatal(1, "Third failure did not trigger game over");
+            end
+        end
         sw[7:0] = 0; ticks(SETTLE);
         press_button(0);
-        wait_for_state(`CM_INPUT);
-        if (dut.level !== 0 || dut.run_seed !== 6)
-            $fatal(1, "Failure did not restart from level 1 with the same seed");
+        wait_for_state(`CM_PREPARE);
+        if (dut.lives !== 3)
+            $fatal(1, "Starting after game over did not restore three hearts");
 
-        tap_key(8'h2d); // R
+        tap_key(8'h76); // Escape
         wait_for_state(`CM_MENU);
         if (dut.total_wins !== 12'h065) $fatal(1, "Restart must keep cumulative score");
         reset_n = 0;

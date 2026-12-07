@@ -19,12 +19,13 @@ module tb_video;
     reg render_capture = 0;
     reg [3:0] state = `CM_MENU;
     reg [2:0] color_id = 0;
+    reg [1:0] lives = 3;
     wire [11:0] rgb;
     game_renderer renderer (
         .clk(clk), .reset(reset), .frame_end(render_capture), .x(render_x), .y(render_y),
         .state(state), .seed(3'd2), .level(3'd7), .countdown(2'd3),
         .color_id(color_id), .show_index(3'd2), .answer_count(4'd3),
-        .used(8'h07), .failed_at(4'd3), .streak(4'd2),
+        .used(8'h07), .failed_at(4'd3), .lives(lives), .streak(4'd2),
         .total_wins(12'h089), .keyboard_seen(1'b1), .rgb(rgb)
     );
 
@@ -105,6 +106,7 @@ module tb_video;
                 capture(`CM_SHOW, 3'd2);
                 expect_pixel(300, 200, 12'hfe3);
                 expect_pixel(32, 128, 12'heef);
+                expect_pixel(538, 16, 12'hf45);
                 expect_pixel(68, 402, 12'hf43);
                 expect_pixel(132, 402, 12'h47f);
                 expect_pixel(196, 402, 12'hfe3);
@@ -127,6 +129,14 @@ module tb_video;
                 expect_pixel(32, 128, 12'hf76);
                 capture(`CM_COMPLETE, 0);
                 expect_pixel(34, 128, 12'h6e8);
+                lives = 2;
+                capture(`CM_INPUT, 0);
+                expect_pixel(540, 18, 12'hf45);
+                expect_pixel(580, 18, 12'h556);
+                lives = 0;
+                capture(`CM_GAME_OVER, 0);
+                expect_pixel(540, 18, 12'h556);
+                expect_pixel(32, 128, 12'hf76);
 
                 for (i = 1; i <= 8; i = i + 1) begin
                     scan_tick = 1;

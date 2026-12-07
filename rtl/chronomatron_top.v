@@ -61,6 +61,7 @@ module chronomatron_top #(
     );
 
     wire [3:0] state, answer_count, failed_at, wrong_position, streak;
+    wire [1:0] lives;
     wire [2:0] run_seed, level, show_index;
     wire [1:0] countdown;
     wire [23:0] expected, answer;
@@ -101,7 +102,8 @@ module chronomatron_top #(
         .switches_clear(switches_clear),
         .requested_seed(key_seed_valid ? key_seed : menu_seed),
         .answer_count(answer_count), .multiple_inputs(multiple_inputs), .correct(correct),
-        .wrong_position(wrong_position), .state(state), .seed(run_seed), .level(level),
+        .wrong_position(wrong_position), .state(state), .lives(lives),
+        .seed(run_seed), .level(level),
         .show_index(show_index), .countdown(countdown), .failed_at(failed_at),
         .accept_answer(accept_answer), .clear_answer(clear_answer),
         .level_passed(level_passed), .reset_streak(reset_streak)
@@ -135,7 +137,7 @@ module chronomatron_top #(
         .seg_n(SEG_N), .an_n(AN_N), .dp_n(DP_N)
     );
     assign LED = {keyboard_seen, state == `CM_LEVEL_CLEAR || state == `CM_COMPLETE,
-                  state == `CM_WRONG || state == `CM_RETRY_INPUT,
+                  state == `CM_WRONG || state == `CM_RETRY_INPUT || state == `CM_GAME_OVER,
                   state == `CM_INPUT, answer_count, used};
 
     wire [9:0] x, y;
@@ -149,7 +151,8 @@ module chronomatron_top #(
         .clk(clk), .reset(reset), .frame_end(frame_end), .x(x), .y(y),
         .state(state), .seed(display_seed), .level(level), .countdown(countdown),
         .color_id(show_color), .show_index(show_index), .answer_count(answer_count),
-        .used(used), .failed_at(failed_at), .streak(streak), .total_wins(total_wins),
+        .used(used), .failed_at(failed_at), .lives(lives),
+        .streak(streak), .total_wins(total_wins),
         .keyboard_seen(keyboard_seen), .rgb(pixel_rgb)
     );
 
