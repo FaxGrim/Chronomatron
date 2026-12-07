@@ -20,19 +20,19 @@ module keyboard_controls (
     reg [4:0] key_index;
     localparam [4:0] START_KEY = 16, RESTART_KEY = 17, UNMAPPED = 31;
 
-    // PS/2 scan set 2. Index 0-7 is a color and 8-15 selects a seed.
+    // PS/2 scan set 2. QWERASDF select colors, and F1-F8 select seeds.
     always @* begin
         case (byte_data)
-            8'h16: key_index = 0;  8'h1e: key_index = 1;
-            8'h26: key_index = 2;  8'h25: key_index = 3;
-            8'h2e: key_index = 4;  8'h36: key_index = 5;
-            8'h3d: key_index = 6;  8'h3e: key_index = 7;
+            8'h15: key_index = 0;  8'h1d: key_index = 1;
+            8'h24: key_index = 2;  8'h2d: key_index = 3;
+            8'h1c: key_index = 4;  8'h1b: key_index = 5;
+            8'h23: key_index = 6;  8'h2b: key_index = 7;
             8'h05: key_index = 8;  8'h06: key_index = 9;
             8'h04: key_index = 10; 8'h0c: key_index = 11;
             8'h03: key_index = 12; 8'h0b: key_index = 13;
             8'h83: key_index = 14; 8'h0a: key_index = 15;
             8'h5a: key_index = START_KEY;
-            8'h2d: key_index = RESTART_KEY;
+            8'h76: key_index = RESTART_KEY;
             default: key_index = UNMAPPED;
         endcase
     end

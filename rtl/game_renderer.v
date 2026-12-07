@@ -262,7 +262,7 @@ module game_renderer (
                     `CM_MENU: line = "SW8 TO SW10 OR F1 TO F8 PICK SEED   ";
                     `CM_PREPARE, `CM_ARM_INPUT: line = "LOWER ALL EIGHT COLOR SWITCHES      ";
                     `CM_COUNTDOWN, `CM_SHOW, `CM_GAP: line = "REMEMBER THE ORDER OF THE COLORS    ";
-                    `CM_INPUT, `CM_CHECK: line = "FLIP A SWITCH OR PRESS KEY 1 TO 8   ";
+                    `CM_INPUT, `CM_CHECK: line = "PRESS Q W E R A S D F FOR COLORS    ";
                     `CM_LEVEL_CLEAR: line = "BTND OR ENTER FOR NEXT LEVEL        ";
                     `CM_WRONG: line = "BTND OR ENTER TO RETRY LEVEL 1      ";
                     `CM_COMPLETE: line = "BTND OR ENTER TO PLAY AGAIN         ";
@@ -275,7 +275,7 @@ module game_renderer (
                 case (frame_state)
                     `CM_MENU: line = "BTND OR ENTER TO START              ";
                     `CM_INPUT: line = "TILES BELOW MATCH SW0 TO SW7        ";
-                    default: line = "BTNC OR R TO RETURN TO SEED MENU    ";
+                    default: line = "BTNC OR ESC TO RETURN TO SEED MENU  ";
                 endcase
             end
             STATS: begin

@@ -47,6 +47,7 @@
       ["Red", "#ff4433"], ["Blue", "#4477ff"], ["Yellow", "#ffee33"], ["Green", "#33dd55"],
       ["Purple", "#aa55ee"], ["Orange", "#ff8833"], ["Cyan", "#33ddcc"], ["Pink", "#ff88cc"]
     ];
+    const keys = ["Q", "W", "E", "R", "A", "S", "D", "F"];
     const levels = ["Beginner", "Intermediate", "High", "Grand", "Supreme",
                     "Transcendent", "Metaphysic", "Ultrasequencer"];
     const colorTimesMs = [1500, 1400, 1300, 1200, 1100, 1000, 800, 600];
@@ -77,7 +78,7 @@
         const name = document.createElement("strong");
         name.textContent = colors[color][0];
         const controls = document.createElement("small");
-        controls.textContent = "SW" + color + " / Key " + (color + 1);
+        controls.textContent = "SW" + color + " / Key " + keys[color];
         item.append(swatch, position, name, controls);
         return item;
       }));
