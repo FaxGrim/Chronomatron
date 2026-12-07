@@ -12,4 +12,5 @@
 `define CM_WRONG       4'd9
 `define CM_COMPLETE    4'd10
 `define CM_RETRY_INPUT 4'd11
+`define CM_GAME_OVER   4'd12
 `endif

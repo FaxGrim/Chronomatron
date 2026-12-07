@@ -267,13 +267,39 @@ module tb_chronomatron;
             flip_switch(duplicate_id);
         end
         wait_for_state(`CM_WRONG);
-        if (dut.failed_at !== 3 || dut.streak !== 0 || dut.total_wins !== 12'h065)
+        if (dut.failed_at !== 3 || dut.streak !== 0 || dut.total_wins !== 12'h065 ||
+            dut.lives !== 2)
             $fatal(1, "Wrong position/score mismatch");
+        for (row = 0; row < 2; row = row + 1) begin
+            sw[7:0] = 0; ticks(SETTLE);
+            press_button(0);
+            wait_for_state(`CM_INPUT);
+            if (dut.level !== 0 || dut.run_seed !== 6)
+                $fatal(1, "Failure did not restart from level 1 with the same seed");
+            pattern = dut.expected;
+            for (position = 0; position < 8; position = position + 1) begin
+                case (position)
+                    2: duplicate_id = pattern[11:9];
+                    3: duplicate_id = pattern[8:6];
+                    default: duplicate_id = pattern[position*3 +: 3];
+                endcase
+                flip_switch(duplicate_id);
+            end
+            if (row == 0) begin
+                wait_for_state(`CM_WRONG);
+                if (dut.lives !== 1)
+                    $fatal(1, "Second failure did not leave one heart");
+            end else begin
+                wait_for_state(`CM_GAME_OVER);
+                if (dut.lives !== 0)
+                    $fatal(1, "Third failure did not trigger game over");
+            end
+        end
         sw[7:0] = 0; ticks(SETTLE);
         press_button(0);
-        wait_for_state(`CM_INPUT);
-        if (dut.level !== 0 || dut.run_seed !== 6)
-            $fatal(1, "Failure did not restart from level 1 with the same seed");
+        wait_for_state(`CM_PREPARE);
+        if (dut.lives !== 3)
+            $fatal(1, "Starting after game over did not restore three hearts");
 
         tap_key(8'h2d); // R
         wait_for_state(`CM_MENU);

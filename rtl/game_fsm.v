@@ -19,6 +19,7 @@ module game_fsm #(
     input wire correct,
     input wire [3:0] wrong_position,
     output reg [3:0] state,
+    output reg [1:0] lives,
     output reg [2:0] seed,
     output reg [2:0] level,
     output reg [2:0] show_index,
@@ -36,7 +37,7 @@ module game_fsm #(
 
     assign accept_answer = state == `CM_INPUT && !restart;
     assign clear_answer = restart || state == `CM_MENU || state == `CM_PREPARE ||
-                          state == `CM_ARM_INPUT;
+                          state == `CM_ARM_INPUT || state == `CM_GAME_OVER;
     assign level_passed = state == `CM_CHECK && correct && !restart;
     assign reset_streak = restart || (state == `CM_CHECK && !correct) ||
                           (start && (state == `CM_MENU || state == `CM_COMPLETE));
@@ -44,6 +45,7 @@ module game_fsm #(
     always @(posedge clk) begin
         if (reset || restart) begin
             state <= `CM_MENU;
+            lives <= 2'd3;
             seed <= 0;
             level <= 0;
             show_index <= 0;
@@ -56,9 +58,11 @@ module game_fsm #(
                 remaining_ms <= remaining_ms - 1'b1;
 
             case (state)
-                `CM_MENU, `CM_COMPLETE, `CM_WRONG: if (start) begin
+                `CM_MENU, `CM_COMPLETE, `CM_WRONG, `CM_GAME_OVER: if (start) begin
                     if (state == `CM_MENU)
                         seed <= requested_seed;
+                    if (state == `CM_COMPLETE || state == `CM_GAME_OVER)
+                        lives <= 2'd3;
                     level <= 0;
                     color_ms <= FIRST_COLOR_MS;
                     failed_at <= 0;
@@ -109,8 +113,15 @@ module game_fsm #(
 
                 `CM_CHECK: begin
                     failed_at <= wrong_position;
-                    if (!correct)
-                        state <= `CM_WRONG;
+                    if (!correct) begin
+                        if (lives <= 1) begin
+                            lives <= 0;
+                            state <= `CM_GAME_OVER;
+                        end else begin
+                            lives <= lives - 1'b1;
+                            state <= `CM_WRONG;
+                        end
+                    end
                     else if (level == 7)
                         state <= `CM_COMPLETE;
                     else

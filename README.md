@@ -37,8 +37,8 @@ The batch build writes timing and utilization reports under `build/reports/`. Th
 1. Select a seed and press **BTND** or **Enter**. The selected seed remains fixed throughout the run. At the menu, a change to the seed switches takes over from a keyboard selection.
 2. Set all eight color switches to **OFF**. Wait for the countdown and watch all eight colors. The display time drops by 100 ms per level through level 6, then by 200 ms per level through Ultrasequencer. There is a 180 ms gap between colors.
 3. At **YOUR TURN**, enter each color once. A flipped switch can stay ON until the end of the round. Keyboard and switch inputs can be mixed. The palette on VGA is labeled with switch numbers, so palette number 0 corresponds to SW0 or keyboard key 1. Inputs for a color already accepted are ignored. If two new color events arrive on the same clock cycle, the game offers to replay that level.
-4. After eight inputs, a correct answer clears the level. Lower the color switches and press **BTND** or **Enter** for the next level. A wrong answer shows the first wrong position (1–8). Press **BTND** or **Enter** to retry from level 1 with the same seed. Clearing level 8 shows **GAME COMPLETED**.
-5. **Streak** is the number of consecutive level clears in the current run. **Total Wins** counts all level clears since power-on or CPU reset, including clears on retries, and saturates at 999. Returning to the seed menu clears the streak and keeps Total Wins.
+4. Three hearts are shown in the upper-right corner. After eight inputs, a correct answer clears the level. Lower the color switches and press **BTND** or **Enter** for the next level. A wrong answer shows the first wrong position (1–8) and costs one heart. Press **BTND** or **Enter** to retry from level 1 with the same seed while hearts remain. Losing the third heart shows **GAME OVER**; press **BTND** or **Enter** to start a new run with three hearts. Clearing level 8 shows **GAME COMPLETED**.
+5. **Streak** is the number of consecutive level clears in the current run. **Total Wins** counts all level clears since power-on or CPU reset, including clears on retries, and saturates at 999. Returning to the seed menu clears the streak and restores three hearts while keeping Total Wins.
 
 | Color ID | Switch | Key | Color |
 | ---: | --- | ---: | --- |
@@ -87,13 +87,13 @@ The tool verifies that all 64 patterns are distinct permutations of color IDs 0�
 | --- | --- |
 | `chronomatron_top` | Board wiring, reset synchronization, seed selection, input merging and outputs |
 | `clock_timer` | 1 ms game/input/display enable and 25 MHz-equivalent pixel enable from the 100 MHz clock |
-| `game_fsm` | Menu, preparation, countdown, color display, answer entry, checking and results |
+| `game_fsm` | Menu, preparation, countdown, color display, answer entry, checking, three lives and game over |
 | `sequence_rom` | 64 fixed 24-bit patterns, addressed by the 3-bit seed and 3-bit level index |
 | `input_debouncer` | Two-flop synchronization, 12 ms debounce and rising-edge detection for the board controls |
 | `ps2_receiver`, `keyboard_controls` | Validate PS/2 frames and decode key presses/releases, suppressing held-key repeats |
 | `answer_buffer`, `answer_checker` | Store 8 ordered color IDs in 24 bits, compare against ROM, report the first mismatch |
 | `score_tracker` | Streak and BCD Total Wins counters |
-| `vga_sync`, `game_renderer`, `font5x7` | 640 × 480 analog VGA at about 59.5 Hz, with frame-coherent game status, text and colors |
+| `vga_sync`, `game_renderer`, `font5x7` | 640 × 480 analog VGA at about 59.5 Hz, with frame-coherent game status, hearts, text and colors |
 | `sevenseg_driver` | Multiplex the board's eight active-low digits |
 
 The ROM stores `8 × 8 × 8 × 3 = 1,536` bits of logical data. Within each word, the first color is in bits `[2:0]`. The answer buffer uses the same order. VGA expands a 3-bit color ID to 4 bits for each of red, green and blue. All sequential logic uses the 100 MHz clock. Clock enables set the pace of the game and advance the VGA counters every fourth cycle.
