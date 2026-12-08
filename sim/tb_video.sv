@@ -106,7 +106,9 @@ module tb_video;
                 capture(`CM_SHOW, 3'd2);
                 expect_pixel(300, 200, 12'hfe3);
                 expect_pixel(32, 128, 12'heef);
-                expect_pixel(538, 16, 12'hf45);
+                expect_pixel(524, 14, 12'hf45);
+                expect_pixel(520, 14, 12'h112);
+                expect_pixel(542, 18, 12'h112);
                 expect_pixel(68, 402, 12'hf43);
                 expect_pixel(132, 402, 12'h47f);
                 expect_pixel(196, 402, 12'hfe3);
@@ -131,11 +133,11 @@ module tb_video;
                 expect_pixel(34, 128, 12'h6e8);
                 lives = 2;
                 capture(`CM_INPUT, 0);
-                expect_pixel(540, 18, 12'hf45);
-                expect_pixel(580, 18, 12'h556);
+                expect_pixel(530, 18, 12'hf45);
+                expect_pixel(578, 18, 12'h556);
                 lives = 0;
                 capture(`CM_GAME_OVER, 0);
-                expect_pixel(540, 18, 12'h556);
+                expect_pixel(530, 18, 12'h556);
                 expect_pixel(32, 128, 12'hf76);
 
                 for (i = 1; i <= 8; i = i + 1) begin

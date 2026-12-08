@@ -82,16 +82,18 @@ module game_renderer (
         end
     endfunction
 
-    function [6:0] heart_row;
+    function [9:0] heart_row;
         input [2:0] row_index;
         begin
             case (row_index)
-                0: heart_row = 7'b0110110;
-                1, 2, 3: heart_row = 7'b1111111;
-                4: heart_row = 7'b0111110;
-                5: heart_row = 7'b0011100;
-                6: heart_row = 7'b0001000;
-                default: heart_row = 7'b0000000;
+                0: heart_row = 10'b0011001100;
+                1: heart_row = 10'b0111111110;
+                2, 3: heart_row = 10'b1111111111;
+                4: heart_row = 10'b0111111110;
+                5: heart_row = 10'b0011111100;
+                6: heart_row = 10'b0001111000;
+                7: heart_row = 10'b0000110000;
+                default: heart_row = 10'b0000000000;
             endcase
         end
     endfunction
@@ -130,13 +132,13 @@ module game_renderer (
     wire [9:0] big_x = x - 10'd288;
     wire [9:0] big_y = y - 10'd192;
     wire [9:0] tile_glyph_x = {4'd0, x[5:0]} - 10'd27;
-    wire [9:0] heart_dx = x - 10'd536;
-    wire [9:0] heart_dy = y - 10'd16;
-    wire [1:0] heart_slot = heart_dx / 10'd20;
-    wire [9:0] heart_local_x = heart_dx - heart_slot * 10'd20;
-    wire [2:0] heart_x = heart_local_x[3:1];
+    wire [9:0] heart_dx = x - 10'd520;
+    wire [9:0] heart_dy = y - 10'd14;
+    wire [1:0] heart_slot = heart_dx / 10'd24;
+    wire [9:0] heart_local_x = heart_dx - heart_slot * 10'd24;
+    wire [3:0] heart_x = heart_local_x[4:1];
     wire [2:0] heart_y = heart_dy[3:1];
-    wire [6:0] heart_bits;
+    wire [9:0] heart_bits;
     assign heart_bits = heart_row(heart_y);
 
     always @* begin
@@ -207,9 +209,9 @@ module game_renderer (
             glyph_y = big_y[5:3];
             ink = ACCENT;
         end
-        if (x >= 536 && x < 596 && y >= 16 && y < 30 &&
-            heart_slot < 3 && heart_x < 7 && heart_y < 7 &&
-            (heart_bits & (7'b1000000 >> heart_x)) != 0) begin
+        if (x >= 520 && x < 592 && y >= 14 && y < 30 &&
+            heart_slot < 3 && heart_local_x < 20 && heart_x < 10 && heart_y < 8 &&
+            (heart_bits & (10'b1000000000 >> heart_x)) != 0) begin
             heart_pixel = 1;
             heart_ink = heart_slot < frame_lives ? HEART_FULL : HEART_EMPTY;
         end
