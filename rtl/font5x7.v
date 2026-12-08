@@ -48,6 +48,7 @@ module font5x7 (
             "X": glyph = {5'h11, 5'h11, 5'h0a, 5'h04, 5'h0a, 5'h11, 5'h11};
             "Y": glyph = {5'h11, 5'h11, 5'h0a, 5'h04, 5'h04, 5'h04, 5'h04};
             "Z": glyph = {5'h1f, 5'h01, 5'h02, 5'h04, 5'h08, 5'h10, 5'h1f};
+            "-": glyph = {5'h00,5'h00,5'h00,5'h1f,5'h00,5'h00,5'h00};
             "/": glyph = {5'h01, 5'h01, 5'h02, 5'h04, 5'h08, 5'h10, 5'h10};
             default: glyph = 0;
         endcase

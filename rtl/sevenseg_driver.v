@@ -28,9 +28,12 @@ module sevenseg_driver (
             4'd7: decoded = 7'b1111000;
             4'd8: decoded = 7'b0000000;
             4'd9: decoded = 7'b0010000;
-            4'ha: decoded = 7'b0000110; // E
-            4'hb: decoded = 7'b1000111; // L
-            4'hc: decoded = 7'b0010010; // S
+            4'ha: decoded = 7'b0001000; // A
+            4'hb: decoded = 7'b0000011; // b
+            4'hc: decoded = 7'b1000110; // C
+            4'hd: decoded = 7'b0100001; // d
+            4'he: decoded = 7'b0000110; // E
+            4'hf: decoded = 7'b0001110; // F
             default: decoded = 7'b1111111;
         endcase
     end

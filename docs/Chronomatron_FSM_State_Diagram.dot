@@ -1,0 +1,43 @@
+digraph chronomatron_fsm {
+  graph [rankdir=TB, bgcolor=white, labelloc=t, fontsize=21, fontname="DejaVu Sans", label="Chronomatron — FSM State Diagram (16-bit LFSR + Fixed/Random Seed)", nodesep=.4, ranksep=.62];
+  node [shape=box, style="rounded,filled", fillcolor="#EDF3FB", color="#365275", fontname="DejaVu Sans", fontsize=12, margin="0.17,0.12"];
+  edge [color="#475569", fontname="DejaVu Sans", fontsize=10, arrowsize=.7];
+  MENU [label="CM_MENU\nSW15 selects mode\nSW8–10 fixed index"];
+  PREPARE [label="CM_PREPARE\nStart LFSR generator", fillcolor="#FDE9C9"];
+  GENERATE [label="CM_GENERATE\nLFSR + Fisher–Yates", fillcolor="#FDE9C9"];
+  WAIT_CLEAR [label="CM_WAIT_CLEAR\nWait SW0–7 OFF"];
+  COUNTDOWN [label="CM_COUNTDOWN\n3 → 2 → 1", fillcolor="#D8F5EF"];
+  SHOW [label="CM_SHOW\nDisplay one color", fillcolor="#D8F5EF"];
+  GAP [label="CM_GAP\n180 ms dark interval", fillcolor="#D8F5EF"];
+  ARM [label="CM_ARM_INPUT\nClear buffer, wait OFF"];
+  INPUT [label="CM_INPUT\nRecord events, time limit", fillcolor="#D7EEFF"];
+  CHECK [label="CM_CHECK\nCompare 8 slots / timeout", fillcolor="#F4E4FF"];
+  LEVEL_CLEAR [label="CM_LEVEL_CLEAR\nStreak+, wins+, UART log", fillcolor="#DCFCE7"];
+  WRONG [label="CM_WRONG\nAll wrong positions / timeout\nLives--, UART log", fillcolor="#FFE3E3"];
+  GAME_OVER [label="CM_GAME_OVER\nNo hearts remaining", fillcolor="#FFE3E3"];
+  COMPLETE [label="CM_COMPLETE\nAll eight levels cleared", fillcolor="#DCFCE7"];
+  RETRY_INPUT [label="CM_RETRY_INPUT\nTwo simultaneous colors"];
+
+  MENU -> PREPARE [label="BTND / Enter\nlock 16-bit seed"];
+  PREPARE -> GENERATE [label="1 clock"];
+  GENERATE -> WAIT_CLEAR [label="generator done"];
+  WAIT_CLEAR -> COUNTDOWN [label="all switches OFF"];
+  COUNTDOWN -> SHOW [label="3,2,1 complete"];
+  SHOW -> GAP [label="more colors"];
+  GAP -> SHOW [label="gap done, index++"];
+  SHOW -> ARM [label="color 8 done"];
+  ARM -> INPUT [label="all switches OFF\nstart timer"];
+  INPUT -> CHECK [label="8 accepted colors OR timeout"];
+  INPUT -> RETRY_INPUT [label="two events same cycle"];
+  RETRY_INPUT -> PREPARE [label="BTND / Enter\nsame seed + level"];
+  CHECK -> LEVEL_CLEAR [label="all match, level 1–7"];
+  CHECK -> COMPLETE [label="all match, level 8"];
+  CHECK -> WRONG [label="wrong or timeout\nhearts remain"];
+  CHECK -> GAME_OVER [label="wrong or timeout\nlast heart"];
+  LEVEL_CLEAR -> PREPARE [label="BTND / Enter\nnext level"];
+  WRONG -> PREPARE [label="BTND / Enter\nlevel 1, same seed"];
+  GAME_OVER -> PREPARE [label="BTND / Enter\nnew run, 3 hearts"];
+  COMPLETE -> PREPARE [label="BTND / Enter\nnew run"];
+  note [shape=note, fillcolor="#FFF9D7", label="BTNC / Esc from any gameplay state returns to CM_MENU.\nCPU RESET clears onboard stats, but PC CSV/XLSX history remains.\nFixed seed comes from 8×16-bit ROM; Random seed comes from a counter at Start."];
+  {rank=same; CHECK; note;}
+}

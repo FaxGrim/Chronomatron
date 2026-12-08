@@ -23,9 +23,11 @@ module tb_video;
     wire [11:0] rgb;
     game_renderer renderer (
         .clk(clk), .reset(reset), .frame_end(render_capture), .x(render_x), .y(render_y),
-        .state(state), .seed(3'd2), .level(3'd7), .countdown(2'd3),
+        .state(state), .seed(16'hA42F), .fixed_mode(1'b1), .level(3'd7), .countdown(2'd3),
         .color_id(color_id), .show_index(3'd2), .answer_count(4'd3),
-        .used(8'h07), .failed_at(4'd3), .lives(lives), .streak(4'd2),
+        .used(8'h07), .failed_at(4'd3), .failed_mask(8'h0c),
+        .timed_out(1'b0), .input_elapsed_ms(16'd4200),
+        .input_left_ms(16'd9000), .lives(lives), .streak(4'd2),
         .total_wins(12'h089), .keyboard_seen(1'b1), .rgb(rgb)
     );
 
@@ -106,9 +108,12 @@ module tb_video;
                 capture(`CM_SHOW, 3'd2);
                 expect_pixel(300, 200, 12'hfe3);
                 expect_pixel(32, 128, 12'heef);
-                expect_pixel(524, 14, 12'hf45);
-                expect_pixel(520, 14, 12'h112);
-                expect_pixel(542, 18, 12'h112);
+                // GitHub PR #2: 10-column hearts, horizontal slot spacing 24 px.
+                expect_pixel(524, 14, 12'hf45);  // colored heart lobe
+                expect_pixel(520, 14, 12'h112);  // transparent notch
+                expect_pixel(542, 18, 12'h112);  // gap between hearts
+                expect_pixel(530, 18, 12'hf45);  // first full heart
+                expect_pixel(578, 18, 12'hf45);  // third full heart
                 expect_pixel(68, 402, 12'hf43);
                 expect_pixel(132, 402, 12'h47f);
                 expect_pixel(196, 402, 12'hfe3);
@@ -117,8 +122,8 @@ module tb_video;
                 expect_pixel(388, 402, 12'hf83);
                 expect_pixel(452, 402, 12'h3dc);
                 expect_pixel(516, 402, 12'hf8c);
-                expect_pixel(68, 418, 12'heef);
-                expect_pixel(516, 418, 12'h112);
+                expect_pixel(68, 395, 12'heef);
+                expect_pixel(516, 395, 12'h345);
                 // Inputs change now, but the renderer must keep the current frame.
                 state = `CM_INPUT;
                 expect_pixel(300, 200, 12'hfe3);
@@ -134,7 +139,7 @@ module tb_video;
                 lives = 2;
                 capture(`CM_INPUT, 0);
                 expect_pixel(530, 18, 12'hf45);
-                expect_pixel(578, 18, 12'h556);
+                expect_pixel(578, 18, 12'h556);  // last heart is empty
                 lives = 0;
                 capture(`CM_GAME_OVER, 0);
                 expect_pixel(530, 18, 12'h556);

@@ -1,120 +1,191 @@
-# Chronomatron
+# Chronomatron — FPGA Color Sequence Memory Game
 
-A color-sequence memory game for the **Digilent Nexys A7-100T**. Pick a seed and play eight levels. Each level shows all eight colors exactly once. Remember the order, then reproduce it with the switches or a compatible USB keyboard.
+**Target:** Digilent Nexys A7-100T, Verilog RTL, VGA 640×480, 100 MHz clock.
 
-## Build and program the FPGA
+Chronomatron is a color-order memory game. The monitor shows each of eight unique colors once. Memorize their order and flip the corresponding onboard switches **OFF → ON** once each, or press the corresponding keys on a compatible USB Boot HID keyboard. Each seed provides eight levels from **Beginner** through **Ultrasequencer**.
 
-1. Install AMD Vivado with Artix-7 device support. Extract this project to a writable folder.
-2. In the Vivado GUI, start with no project open. In **Tcl Console**, change to the extracted project folder and load the project.
+## Modes and seeds
+
+| Board input | Mode | Seed generation |
+| --- | --- | --- |
+| **SW15 OFF** | Random Seed | Latch the free-running 16-bit counter **when Start is pressed** |
+| **SW15 ON** | Fixed Seed | Read one of eight predefined **16-bit seeds** from a small ROM, selected by SW10–SW8 |
+
+Both modes use **the exact same 16-bit LFSR and Fisher–Yates shuffle** to generate a new permutation for each level. Changing a seed changes the eight level patterns, but a saved seed always reproduces the same eight patterns. In Random mode the source is pseudo-random (counter timing), not a cryptographic or true random source. The **active 4-digit hexadecimal seed is displayed on VGA** during gameplay; copy this hex value into the offline solver to reveal all eight patterns, including those from Random mode.
+
+Fixed seeds (SW10–SW8 is a three-bit number, SW8 is the LSB):
+
+| Index | Binary | 16-bit seed |
+|---:|:---:|:---:|
+| 0 | 000 | `0x1357` |
+| 1 | 001 | `0xBEEF` |
+| 2 | 010 | `0x369D` |
+| 3 | 011 | `0x47AF` |
+| 4 | 100 | `0x59C3` |
+| 5 | 101 | `0x6E21` |
+| 6 | 110 | `0x8B4D` |
+| 7 | 111 | `0xA7F1` |
+
+The **ROM stores only eight 16-bit seeds (128 logical bits)**. `sequence_generator.v` dynamically builds the 24-bit color pattern for each level. It starts from a level-mixed state (`seed XOR ((0x9E37 × (level + 1)) & 0xFFFF)`, mapping zero to one), uses the maximal-length LFSR with polynomial **x^16+x^14+x^13+x^11+1**, and performs Fisher–Yates swaps. Invalid 3-bit swap positions are rejected. Each output contains colors 0 through 7 exactly once. The 64 fixed-mode combinations are distinct; Random mode has 65,536 input seed values (different input seeds are not guaranteed to produce distinct permutations).
+
+## Level difficulty and input deadlines
+
+| Level | Name | Display time / color | Answer time limit |
+| ---: | --- | ---: | ---: |
+| 1 | Beginner | 1.5 s | 30 s |
+| 2 | Intermediate | 1.4 s | 27 s |
+| 3 | High | 1.3 s | 24 s |
+| 4 | Grand | 1.2 s | 21 s |
+| 5 | Supreme | 1.1 s | 18 s |
+| 6 | Transcendent | 1.0 s | 15 s |
+| 7 | Metaphysic | **0.8 s** | 12 s |
+| 8 | Ultrasequencer | **0.6 s** | 9 s |
+
+There is a **180 ms dark gap** between displayed colors. A 3–2–1 countdown precedes each sequence. The answer timer begins **only when Player Input is armed**. If the time expires before eight valid colors are entered, the attempt is **TIMEOUT** and costs one heart. Input elapsed time (in ms) is transmitted through UART for permanent logging. All timeout defaults are parameterized in `game_fsm`/`chronomatron_top`.
+
+## Controls
+
+| Action | Onboard | USB keyboard (optional) |
+| --- | --- | --- |
+| Select Fixed Seed 0–7 | SW8–SW10 | F1–F8 (only for Fixed Mode) |
+| Fixed/Random Mode | SW15 ON = Fixed, OFF = Random | Always SW15 |
+| Start / Next level / Retry | **BTND** | Enter |
+| Return to Seed menu | **BTNC** | Esc |
+| Color 0–7 | Flip **SW0–SW7** OFF → ON | **Q W E R A S D F** respectively |
+| Hardware Reset | CPU RESETN | — |
+
+| Color ID | Color | SW | Keyboard |
+| ---: | --- | --- | --- |
+| 0 | Red | SW0 | Q |
+| 1 | Blue | SW1 | W |
+| 2 | Yellow | SW2 | E |
+| 3 | Green | SW3 | R |
+| 4 | Purple | SW4 | A |
+| 5 | Orange | SW5 | S |
+| 6 | Cyan | SW6 | D |
+| 7 | Pink | SW7 | F |
+
+Board switches work without a keyboard. Keyboard and switches can be mixed within a single answer. Onboard switch transitions are synchronized, debounced, and edge detected. Pressing the same color again is ignored. Two newly asserted colors in the **same FPGA clock cycle** are considered ambiguous and trigger a replay prompt instead of guessing the order. A keyboard is indicated as `KB USED`/LD15 only **after a recognized key event**, not immediately upon physical insertion. Compatible keyboards connect to USB HOST (J5), where the onboard USB host exposes PS/2 signals.
+
+### Game flow
+
+1. Set the seed mode using SW15. Fixed mode: choose seed index 0–7 on SW8–SW10. Random mode: the active seed is latched from a counter only when Start is pressed.
+2. Press **BTND** or Enter. The seed remains locked for the run, including wrong-answer retries. A **new run** after Game Over or Game Completed captures the selected/Random seed again.
+3. The FSM generates the current level's 8-color sequence using LFSR + shuffle. Lower all SW0–SW7 to OFF as prompted.
+4. Watch the countdown and the sequence on VGA. LD0–LD7 indicate the color currently displayed.
+5. During `YOUR TURN`, flip all eight switches in the memorized order (or type the equivalent keys). Each used color has a distinct border and the progress indicator shows **n/8** with **time left**.
+6. With all eight colors entered, the FSM compares against the generated sequence. **Every wrong position** appears on VGA (`WRONG AT 3 4`); the seven-segment display retains a first-error shorthand. A timeout displays `TIME LIMIT REACHED`.
+7. A success advances to the next level after pressing Start; a failure costs a heart and retries from level 1 with the **same captured seed**. Three failures/timeouts end the run. A successful level increases Streak and Total Wins. Completing level 8 displays `GAME COMPLETED`.
+8. Lower all color switches before the next attempt. CPU RESET clears FPGA counters; **CSV and Excel score history on the computer never resets automatically**.
+
+LED outputs: LD0–LD7 reflect the current color during sequence display; otherwise they track selected/used colors. LD8–LD11 show accepted-input count (0–8), LD12 Input Phase, LD13 Error/Retry/Game Over, LD14 Level Clear/Completed, LD15 Keyboard Activity.
+
+VGA: top bar shows current seed in four hexadecimal digits; fixed/random mode is visible on the menu; selected colors are color-coded and numbered for accessibility. The current-answer count and remaining seconds appear in the status row. Successful/failed attempts flash a colored frame. Three hearts show remaining lives. The lower row displays streak, total wins, and elapsed seconds. The 7-segment multiplexes the seed hex and basic game status (the exact layout is not the same as VGA).
+
+## Offline solver — works for Random Mode
+
+Open [`solver/seed_solver.html`](solver/seed_solver.html) in a browser (offline). Select Fixed Seed and its index, **or** switch to Captured/Random Mode and type the **four-digit hexadecimal seed displayed by the VGA**. Select any level 1–8; the solver runs the same LFSR+Fisher–Yates algorithm and displays the exact color/switch/key order.
+
+CLI alternative (Python 3.10+):
+
+```sh
+python scripts/sequence_model.py 0xA42F --level 3
+python scripts/generate_patterns.py --check
+```
+
+`data/fixed_sequences.csv` is a generated **test vector file**, not a ROM. The previous static ROM dataset has been kept only as `docs/legacy_64_rom_patterns.csv` for historical comparison. Do not use it to predict sequences generated by this version.
+
+## Persistent scoreboard — UART to CSV + Excel
+
+Nexys A7-100T uses the onboard FT2232 USB-UART bridge and the board's **USB-JTAG/UART cable (J6)**. The FPGA drives `UART_RXD_OUT` (pin D4) at **115200 baud, 8N1**. Your PC should expose an additional serial COM port. `UART_TXD_IN` (C4) is not required because this is a one-way result logger.
+
+1. On the PC install dependencies with `python -m pip install pyserial openpyxl`.
+2. Open Windows **Device Manager → Ports (COM & LPT)** and identify the FTDI USB Serial Port (e.g. COM5). Leave Vivado connected through the other FTDI interface.
+3. Launch the logger before playing:
+
+   ```powershell
+   python scripts/scoreboard_logger.py --port COM5 --csv scoreboard/attempts.csv --xlsx scoreboard/scoreboard.xlsx
+   ```
+
+4. Each PASS / WRONG / TIMEOUT attempt appends one entry to **History** and updates the **Best Times** worksheet for successful levels. Existing entries survive resets and game sessions. The Excel workbook is rebuilt from persistent CSV after each result to avoid diverging histories. Keep the CSV as the primary source of record.
+5. Offline protocol test without hardware:
+
+   ```sh
+   'A42F,R,5,W,1234,0C' | python scripts/scoreboard_logger.py --stdin
+   ```
+
+UART CSV wire frame (ASCII, 19 bytes including newline): `SSSS,M,L,R,TTTT,EE\n`. Fields: `SSSS` seed in 4 hex digits; `M` Fixed or Random; `L` 1–8; `R` PASS/WRONG/TIMEOUT coded P/W/T; `TTTT` **hex milliseconds**; `EE` 8-bit wrong-position mask (bit0 = position1, bit7 = position8). For timeout `EE=00` because no full eight-color answer exists. Example: `A42F,R,5,W,1234,0C` represents a wrong answer at positions 3 and 4 after 4660 milliseconds. If the logger is not running, the FPGA still plays normally but the attempt history is **not** saved anywhere permanent.
+
+## Latest teammate heart revision incorporated (8 December 2026)
+
+This complete archive is based on the GitHub `main` merge commit
+[`30df1d9e8c263e9b6fea6409ee1c9b5457eda3e4`](https://github.com/FaxGrim/Chronomatron/commit/30df1d9e8c263e9b6fea6409ee1c9b5457eda3e4)
+("Refine heart icons in VGA UI"). We retained the teammate's **10-column × 8-row**
+heart bitmap, 24-pixel spacing, drawing origin `(520,14)`, and corresponding
+video regression points. Those exact changes are applied to the newer LFSR
+renderer rather than replacing it with the old static-ROM renderer. The video
+testbench now connects `lives`, `failed_mask`, and timing ports and tests a full,
+partially depleted, and empty heart display.
+
+**Source of truth:** the GitHub merge was inspected; a `git pull` in your local
+Windows folder does not expose unpushed local edits to this archive. If your
+local `HEAD` is newer than the commit above, inspect the differences before
+applying this package. Do not delete a teammate's local working changes.
+
+## Applying this package to the GitHub clone
+
+**The GitHub repository is not edited automatically by downloading this ZIP.** Extract this package separately, and only copy it into a **clean** Git clone on a separate feature branch. On Windows you can use:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\apply_to_repo.ps1 -RepoPath D:\GitHub\Chronomatron
+```
+
+The script checks for uncommitted changes and, by default, requires the exact reviewed GitHub merge commit. It creates `feature/lfsr-random-heart-merge`, copies the full new source tree, and removes the two obsolete static-ROM sources. If your clone contains newer commits, the script stops instead of overwriting them; review the newer changes first. It does **not** commit or push. Review and run Vivado before merging into `main`. The original uploaded archive predates some changes in the online repository, so review the diff with your teammates to avoid overwriting work they may have done in the meantime.
+
+## Build with Vivado
+
+1. Install Vivado including Artix-7 device support. Open Tcl Console with no existing Vivado project open.
+2. Change to this folder and import the included Verilog, XDC and SystemVerilog tests:
 
    ```tcl
    cd {C:/path/to/Chronomatron}
    source scripts/create_project.tcl
    ```
 
-3. Select **Generate Bitstream**. The project uses device `xc7a100tcsg324-1`, synthesis top `chronomatron_top`, and the included Nexys A7-100T XDC. Check the implementation timing summary after the build.
-4. Connect the board's USB programming cable and the board's VGA connector to a VGA monitor. In **Open Hardware Manager → Open Target → Auto Connect**, select **Program Device** and choose `build/chronomatron.runs/impl_1/chronomatron_top.bit`.
-5. Optionally connect a wired USB Boot HID keyboard to the board's **USB HOST (J5)** port. The onboard controller presents PS/2 scan-code frames to the FPGA. Board controls are available from startup. A recognized keyboard key sets LD15 and the VGA indicator `KB USED`. The indicator records activity, so unplugging the keyboard does not turn it off automatically.
+3. Run **Generate Bitstream**. Device: `xc7a100tcsg324-1`; synthesis top: `chronomatron_top`; board input clock: 100 MHz; VGA raster 800×525 with 25 MHz-equivalent pixel enable.
+4. Use **Hardware Manager → Open Target → Auto Connect → Program Device** and select `build/chronomatron.runs/impl_1/chronomatron_top.bit`.
+5. Wire VGA to a VGA monitor. The same USB programming cable handles JTAG and scoreboard UART. Optionally connect a compatible Boot HID keyboard to USB HOST (J5).
 
-The equivalent batch build from this folder is:
+Alternative batch commands (Vivado in PATH):
 
 ```sh
 vivado -mode batch -source scripts/build.tcl
-```
-
-The batch build writes timing and utilization reports under `build/reports/`. The Tcl project script reopens the existing project on later runs.
-
-## Controls and game flow
-
-| Action | Nexys A7 | Keyboard |
-| --- | --- | --- |
-| Choose seed at the menu | SW10–SW8, a 3-bit value (SW8 is the least significant bit) | F1–F8 select seeds 0–7 |
-| Start, continue, or retry | BTND | Enter |
-| Return to the seed menu | BTNC | Escape |
-| Select a color during the answer phase | Flip SW0–SW7 from OFF to ON | Q, W, E, R, A, S, D, F |
-| Reset all stats and return to the menu | CPU RESET | — |
-
-1. Select a seed and press **BTND** or **Enter**. The selected seed remains fixed throughout the run. At the menu, a change to the seed switches takes over from a keyboard selection.
-2. Set all eight color switches to **OFF**. Wait for the countdown and watch all eight colors. The display time drops by 100 ms per level through level 6, then by 200 ms per level through Ultrasequencer. There is a 180 ms gap between colors.
-3. At **YOUR TURN**, enter each color once. A flipped switch can stay ON until the end of the round. Keyboard and switch inputs can be mixed. The palette on VGA is labeled with switch numbers, so palette number 0 corresponds to SW0 or Q, palette 1 to SW1 or W, and so on. Inputs for a color already accepted are ignored. If two new color events arrive on the same clock cycle, the game offers to replay that level.
-4. Three hearts are shown in the upper-right corner. After eight inputs, a correct answer clears the level. Lower the color switches and press **BTND** or **Enter** for the next level. A wrong answer shows the first wrong position (1–8) and costs one heart. Press **BTND** or **Enter** to retry from level 1 with the same seed while hearts remain. Losing the third heart shows **GAME OVER**; press **BTND** or **Enter** to start a new run with three hearts. Clearing level 8 shows **GAME COMPLETED**.
-5. **Streak** is the number of consecutive level clears in the current run. **Total Wins** counts all level clears since power-on or CPU reset, including clears on retries, and saturates at 999. Returning to the seed menu clears the streak and restores three hearts while keeping Total Wins.
-
-| Color ID | Switch | Key | Color |
-| ---: | --- | ---: | --- |
-| 0 | SW0 | Q | Red |
-| 1 | SW1 | W | Blue |
-| 2 | SW2 | E | Yellow |
-| 3 | SW3 | R | Green |
-| 4 | SW4 | A | Purple |
-| 5 | SW5 | S | Orange |
-| 6 | SW6 | D | Cyan |
-| 7 | SW7 | F | Pink |
-
-| Level | Name | Color time |
-| ---: | --- | ---: |
-| 1 | Beginner | 1.5 s |
-| 2 | Intermediate | 1.4 s |
-| 3 | High | 1.3 s |
-| 4 | Grand | 1.2 s |
-| 5 | Supreme | 1.1 s |
-| 6 | Transcendent | 1.0 s |
-| 7 | Metaphysic | 0.8 s |
-| 8 | Ultrasequencer | 0.6 s |
-
-The seven-segment display shows `S<seed> L<level> <streak><wins>` in normal play, the countdown during countdown, and `E<position>` on an incorrect answer. LD0–LD7 show accepted colors, LD8–LD11 show the number of accepted inputs in binary, LD12 lights in the answer phase, LD13 indicates an incorrect or ambiguous answer, and LD14 indicates a cleared level or completed run.
-
-## Offline seed solver
-
-Open [solver/seed_solver.html](solver/seed_solver.html) in a browser. Pick a seed and a level to see the exact sequence of color names, switches, and keyboard keys. The HTML file is self-contained and can be copied to another computer.
-
-For example, **Seed 0 · Level 1** expects **SW3 → SW1 → SW5 → SW0 → SW7 → SW2 → SW6 → SW4**.
-
-`data/patterns.csv` is the source for both the FPGA ROM and the solver. A seed is a selector for a fixed set of eight patterns. To change the pattern table, edit the CSV and run these commands with Python 3.10 or newer:
-
-```sh
-python scripts/generate_patterns.py
-python scripts/generate_patterns.py --check
-```
-
-The tool verifies that all 64 patterns are distinct permutations of color IDs 0–7. The generated files are included, so a standard build does not require Python.
-
-## HDL architecture
-
-[FSM state diagram (PNG)](docs/Chronomatron_FSM_State_Diagram.png) · [Editable SVG](docs/Chronomatron_FSM_State_Diagram.svg)
-
-| Module | Responsibility |
-| --- | --- |
-| `chronomatron_top` | Board wiring, reset synchronization, seed selection, input merging and outputs |
-| `clock_timer` | 1 ms game/input/display enable and 25 MHz-equivalent pixel enable from the 100 MHz clock |
-| `game_fsm` | Menu, preparation, countdown, color display, answer entry, checking, three lives and game over |
-| `sequence_rom` | 64 fixed 24-bit patterns, addressed by the 3-bit seed and 3-bit level index |
-| `input_debouncer` | Two-flop synchronization, 12 ms debounce and rising-edge detection for the board controls |
-| `ps2_receiver`, `keyboard_controls` | Validate PS/2 frames and decode key presses/releases, suppressing held-key repeats |
-| `answer_buffer`, `answer_checker` | Store 8 ordered color IDs in 24 bits, compare against ROM, report the first mismatch |
-| `score_tracker` | Streak and BCD Total Wins counters |
-| `vga_sync`, `game_renderer`, `font5x7` | 640 × 480 analog VGA at about 59.5 Hz, with frame-coherent game status, hearts, text and colors |
-| `sevenseg_driver` | Multiplex the board's eight active-low digits |
-
-The ROM stores `8 × 8 × 8 × 3 = 1,536` bits of logical data. Within each word, the first color is in bits `[2:0]`. The answer buffer uses the same order. VGA expands a 3-bit color ID to 4 bits for each of red, green and blue. All sequential logic uses the 100 MHz clock. Clock enables set the pace of the game and advance the VGA counters every fourth cycle.
-
-## Simulation and board verification
-
-Run both included testbenches in Vivado in batch mode:
-
-```sh
 vivado -mode batch -source scripts/run_sim.tcl
 ```
 
-In the GUI, **Run Simulation → Run Behavioral Simulation** runs the game testbench by default. Enter `run all` in the simulator console. To run the video testbench instead, set `tb_video` as the top of **Simulation Sources** before launching.
+`build.tcl` reports timing and utilization and checks for negative slack. Both bitstream generation and hardware verification **must be performed on the target machine**. Run testbenches first, especially after changing any timing parameter.
 
-- `sim/tb_chronomatron.sv` runs all 64 levels using switches and covers keyboard and mixed input, repeats, bad parity, switch bounce, simultaneous inputs, seed locking, wrong-position reporting and score/reset behavior.
-- `sim/tb_video.sv` checks a full 800 × 525 raster, sync pulses, active pixels, palette, frame snapshots, and the seven-segment multiplexer.
+## Testbenches and module structure
 
-Delivery verification used Verilator for both testbenches and JavaScript DOM tests for all 64 solver selections. Vivado implementation/timing and the actual board, monitor and keyboard combination should be checked on the target hardware. For a first board check, play Seed 0 Level 1 using the expected order above. Then repeat using Q, W, E, R, A, S, D and F, and try a round with positions 3 and 4 swapped to verify `WRONG AT 3` and `E3`.
+- `rtl/chronomatron_top.v`: board wiring, SW15 mode, captured seed, keyboard+switch merge, LEDs, display outputs and UART.
+- `rtl/sequence_rom.v`: ROM containing 8 × 16-bit fixed seeds.
+- `rtl/sequence_generator.v`: 16-bit LFSR, level mixing and deterministic Fisher–Yates swaps.
+- `rtl/game_fsm.v`, `rtl/game_states.vh`: menu, generation, waiting for clear switches, countdown, color playback, input, check, timeout outcomes and three lives.
+- `rtl/input_debouncer.v`, `rtl/answer_buffer.v`, `rtl/answer_checker.v`: stable input events, 24-bit answer and 8-bit wrong-position mask.
+- `rtl/clock_timer.v`, `rtl/vga_sync.v`, `rtl/game_renderer.v`, `rtl/font5x7.v`: timing, VGA and readable game display.
+- `rtl/keyboard_controls.v`, `rtl/ps2_receiver.v`: optional USB Boot HID keyboard via board PS/2 bridge.
+- `rtl/score_tracker.v`, `rtl/sevenseg_driver.v`: on-board streak/wins and 7-segment status.
+- `rtl/uart_tx.v`, `rtl/score_uart_logger.v`: serial result protocol.
+- `sim/tb_chronomatron.sv`: 64 fixed-mode levels, random seed reproducibility, wrong mask, timeout/3-lives, keyboard and LEDs.
+- `sim/tb_video.sv`: VGA raster and rendering checks; `sim/tb_uart.sv`: 19-byte UART frame.
+- `scripts/sequence_model.py`: independent reference algorithm for Python tools; `scripts/test_upgrade.py`: regression tests for solver/CSV and protocol.
+- `docs/Chronomatron_FSM_State_Diagram.png` / `.svg`: FSM state machine diagram.
+- `docs/Chronomatron_HDL_Module_Diagram.png` / `.svg`: HDL Module connectivity diagram.
 
-## References
+## References and limitations
 
-- [Digilent Nexys A7 Reference Manual](https://digilent.com/reference/_media/reference/programmable-logic/nexys-a7/nexys-a7_rm.pdf), especially the clock, USB HID/PS/2, VGA and basic I/O sections.
-- [Digilent Nexys A7-100T Master XDC](https://github.com/Digilent/digilent-xdc/blob/master/Nexys-A7-100T-Master.xdc), used to verify pin assignments and I/O standards.
-- [Digilent keyboard board example](https://github.com/Digilent/Nexys-A7-100T-Keyboard), referenced for the host-port setup. Chronomatron implements its own receiver, input rules, game FSM, and rendering.
+- [Digilent Nexys A7 Reference Manual](https://digilent.com/reference/_media/reference/programmable-logic/nexys-a7/nexys-a7_rm.pdf)
+- [Digilent Nexys A7-100T Master XDC](https://github.com/Digilent/digilent-xdc/blob/master/Nexys-A7-100T-Master.xdc)
+- [Digilent Nexys A7 USB Keyboard reference](https://github.com/Digilent/Nexys-A7-100T-Keyboard)
+
+FPGA game logic and LFSR sequence generator here are project-specific. Third-party references are documentation and pin/USB behavioral references. VGA and keyboard interoperability depends on the actual hardware. **No Vivado synthesis, timing closure, or real-board demo is claimed unless you have run them**; verify clock constraints, UART COM port, keyboard model, flash visibility, and all-state simulation before submitting. Use the instructions and code comments to explain each module during Q&A.

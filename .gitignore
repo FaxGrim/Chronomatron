@@ -5,3 +5,8 @@
 *.log
 *.wdb
 __pycache__/
+scoreboard/*.csv
+scoreboard/*.xlsx
+scoreboard/*.temp.xlsx
+__pycache__/
+.pytest_cache/

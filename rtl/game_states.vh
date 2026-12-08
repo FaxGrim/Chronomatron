@@ -13,4 +13,6 @@
 `define CM_COMPLETE    4'd10
 `define CM_RETRY_INPUT 4'd11
 `define CM_GAME_OVER   4'd12
+`define CM_GENERATE    4'd13
+`define CM_WAIT_CLEAR  4'd14
 `endif
