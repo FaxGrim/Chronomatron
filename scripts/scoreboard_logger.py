@@ -9,12 +9,12 @@ for optional .xlsx output. Examples:
   python scripts/scoreboard_logger.py --port COM5
   python scripts/scoreboard_logger.py --stdin --csv scoreboard/attempts.csv
 
-Wire frame (ASCII): SSSS,M,L,R,TTTT,EE\\n
+Wire frame (ASCII): SSSS,M,L,R,TTTTT,EE\\n
   SSSS: captured seed (four HEX digits)
   M: F fixed, R random
   L: 1..8
   R: P pass, W wrong, T timeout
-  TTTT: answer duration in hexadecimal milliseconds
+  TTTTT: answer duration in hexadecimal milliseconds (legacy 4-digit times also accepted)
   EE: error mask HEX (bit 0 is position 1)
 """
 from __future__ import annotations
@@ -26,7 +26,7 @@ from pathlib import Path
 import re
 import sys
 
-VALID = re.compile(r"^([0-9A-F]{4}),([FR]),([1-8]),([PWT]),([0-9A-F]{4}),([0-9A-F]{2})$")
+VALID = re.compile(r"^([0-9A-F]{4}),([FR]),([1-8]),([PWT]),([0-9A-F]{4,5}),([0-9A-F]{2})$")
 COLUMNS = ("timestamp", "seed_hex", "mode", "level", "result", "answer_time_ms", "wrong_positions")
 LEVELS = ("Beginner", "Intermediate", "High", "Grand", "Supreme", "Transcendent", "Metaphysic", "Ultrasequencer")
 
@@ -57,6 +57,8 @@ def parse_frame(line: str) -> Attempt | None:
     if not match:
         return None
     seed_hex, mode, level, result, elapsed, error_mask = match.groups()
+    if int(elapsed, 16) > 0x1FFFF:
+        return None
     err = int(error_mask, 16)
     if result == "P" and err != 0:
         return None

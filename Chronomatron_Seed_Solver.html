@@ -51,11 +51,11 @@
 const FIXED_SEEDS=[0x1357,0xBEEF,0x369D,0x47AF,0x59C3,0x6E21,0x8B4D,0xA7F1];
 const LEVEL_NAMES=["Beginner","Intermediate","High","Grand","Supreme","Transcendent","Metaphysic","Ultrasequencer"];
 const COLOR_MS=[1500,1400,1300,1200,1100,1000,800,600];
-const INPUT_LIMIT=[15,15,15,15,15,15,15,15];
+const INPUT_LIMIT=[120,105,90,75,60,45,30,15];
 const COLORS=[
-  ["Red","#ff4433","Q"],["Blue","#4477ff","W"],["Yellow","#ffee33","E"],
-  ["Green","#33dd55","R"],["Purple","#aa55ee","A"],["Orange","#ff8833","S"],
-  ["Cyan","#33ddcc","D"],["Pink","#ff88cc","F"]];
+  ["Red","#ff4433","1"],["Blue","#4477ff","2"],["Yellow","#ffee33","3"],
+  ["Green","#33dd55","4"],["Purple","#aa55ee","5"],["Orange","#ff8833","6"],
+  ["Cyan","#33ddcc","7"],["Pink","#ff88cc","8"]];
 function lfsrStep(x){return (((x<<1)&0xFFFF)|(((x>>>15)^(x>>>13)^(x>>>12)^(x>>>10))&1))&0xFFFF;}
 function generateSequence(seed,level){
   let x=(seed^((0x9E37*(level+1))&0xFFFF))&0xFFFF;

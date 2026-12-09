@@ -8,7 +8,7 @@ FIXED_SEEDS = (0x1357, 0xBEEF, 0x369D, 0x47AF, 0x59C3, 0x6E21, 0x8B4D, 0xA7F1)
 COLOR_NAMES = ("Red", "Blue", "Yellow", "Green", "Purple", "Orange", "Cyan", "Pink")
 LEVEL_NAMES = ("Beginner", "Intermediate", "High", "Grand", "Supreme", "Transcendent", "Metaphysic", "Ultrasequencer")
 COLOR_TIMES_MS = (1500, 1400, 1300, 1200, 1100, 1000, 800, 600)
-INPUT_LIMITS_MS = (15000,) * 8
+INPUT_LIMITS_MS = tuple(120000 - 15000 * level for level in range(8))
 
 
 def lfsr_step(x: int) -> int:

@@ -8,8 +8,8 @@ module chronomatron_top #(
     parameter [15:0] FIRST_COLOR_MS = 1500,
     parameter [15:0] COLOR_STEP_MS = 100,
     parameter [15:0] GAP_MS = 180,
-    parameter [15:0] INPUT_LIMIT_L1_MS = 15000,
-    parameter [15:0] INPUT_LIMIT_STEP_MS = 0,
+    parameter [16:0] INPUT_LIMIT_L1_MS = 17'd120000,
+    parameter [16:0] INPUT_LIMIT_STEP_MS = 17'd15000,
     parameter integer UART_CLKS_PER_BIT = 868
 ) (
     input wire CLK100MHZ,
@@ -65,6 +65,7 @@ module chronomatron_top #(
     wire start = rising[16] || key_start;
     wire restart = rising[17] || key_restart;
 
+    wire [3:0] state;
     reg [2:0] previous_switch_seed, keyboard_seed_index;
     reg [2:0] active_fixed_index;
     reg keyboard_seed_selected;
@@ -100,9 +101,10 @@ module chronomatron_top #(
     end
     wire [15:0] selected_seed = selected_fixed_mode ? fixed_seed_value : free_running_seed;
 
-    wire [3:0] state, answer_count, failed_at, wrong_position, streak;
+    wire [3:0] answer_count, streak;
     wire [1:0] lives, countdown;
-    wire [15:0] run_seed, input_elapsed_ms, input_left_ms;
+    wire [15:0] run_seed;
+    wire [16:0] input_elapsed_ms, input_left_ms;
     wire run_fixed_mode, timed_out;
     wire [2:0] level, show_index;
     wire [23:0] expected, answer;
@@ -120,10 +122,10 @@ module chronomatron_top #(
         .switches_clear(switches_clear), .requested_seed(selected_seed),
         .requested_fixed_mode(selected_fixed_mode), .generator_done(generator_done),
         .answer_count(answer_count), .multiple_inputs(multiple_inputs),
-        .correct(correct), .wrong_position(wrong_position), .wrong_mask(wrong_mask),
+        .correct(correct), .wrong_mask(wrong_mask),
         .state(state), .lives(lives), .seed(run_seed), .fixed_mode(run_fixed_mode),
         .level(level), .show_index(show_index), .countdown(countdown),
-        .failed_at(failed_at), .failed_mask(failed_mask), .timed_out(timed_out),
+        .failed_mask(failed_mask), .timed_out(timed_out),
         .input_elapsed_ms(input_elapsed_ms), .input_left_ms(input_left_ms),
         .accept_answer(accept_answer), .clear_answer(clear_answer),
         .generate_start(generate_start), .level_passed(level_passed),
@@ -141,7 +143,7 @@ module chronomatron_top #(
     );
     answer_checker compare_answers (
         .expected(expected), .answer(answer), .correct(correct),
-        .wrong_position(wrong_position), .wrong_mask(wrong_mask)
+        .wrong_mask(wrong_mask)
     );
     score_tracker score (
         .clk(clk), .reset(reset), .level_passed(level_passed),
@@ -199,7 +201,7 @@ module chronomatron_top #(
         .fixed_mode(display_fixed_mode),
         .level(level), .countdown(countdown), .color_id(show_color),
         .show_index(show_index), .answer_count(answer_count), .used(used),
-        .failed_at(failed_at), .failed_mask(failed_mask), .timed_out(timed_out),
+        .failed_mask(failed_mask), .timed_out(timed_out),
         .input_left_ms(input_left_ms), .input_elapsed_ms(input_elapsed_ms),
         .lives(lives), .streak(streak), .total_wins(total_wins),
         .keyboard_seen(keyboard_seen), .rgb(pixel_rgb)

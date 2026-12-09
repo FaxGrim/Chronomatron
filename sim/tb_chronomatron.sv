@@ -7,8 +7,10 @@
 module tb_chronomatron;
     localparam integer MS_CLOCKS = 100;
     localparam integer SETTLE = 4*MS_CLOCKS + 8;
+    wire deadline_regression_done;
     reg clk=0;
     always #5 clk=~clk;
+    deadline_regression deadline_check (.clk(clk), .done(deadline_regression_done));
     reg reset_n=0;
     reg [15:0] sw=0;
     reg btnd=0,btnc=0,ps2_clk=1,ps2_data=1;
@@ -17,7 +19,7 @@ module tb_chronomatron;
     chronomatron_top #(
         .CLOCKS_PER_MS(MS_CLOCKS), .DEBOUNCE_MS(3), .COUNTDOWN_MS(5),
         .FIRST_COLOR_MS(10), .COLOR_STEP_MS(1), .GAP_MS(2),
-        .INPUT_LIMIT_L1_MS(120), .INPUT_LIMIT_STEP_MS(0),
+        .INPUT_LIMIT_L1_MS(1200), .INPUT_LIMIT_STEP_MS(150),
         .UART_CLKS_PER_BIT(10)
     ) dut (
         .CLK100MHZ(clk), .CPU_RESETN(reset_n), .SW(sw),
@@ -89,7 +91,7 @@ module tb_chronomatron;
         integer tries;
         begin
             tries=0;
-            while(dut.state !== target && tries<45000) begin ticks(1);tries=tries+1;end
+            while(dut.state !== target && tries<150000) begin ticks(1);tries=tries+1;end
             if(dut.state !== target) $fatal(1,"Expected state %0d got %0d",target,dut.state);
         end
     endtask
@@ -136,10 +138,10 @@ module tb_chronomatron;
         input [2:0] color;
         begin
             case(color)
-                0:scan_code=8'h15;1:scan_code=8'h1d;
-                2:scan_code=8'h24;3:scan_code=8'h2d;
-                4:scan_code=8'h1c;5:scan_code=8'h1b;
-                6:scan_code=8'h23;7:scan_code=8'h2b;
+                0:scan_code=8'h16;1:scan_code=8'h1e;
+                2:scan_code=8'h26;3:scan_code=8'h25;
+                4:scan_code=8'h2e;5:scan_code=8'h36;
+                6:scan_code=8'h3d;7:scan_code=8'h3e;
             endcase
         end
     endfunction
@@ -166,9 +168,9 @@ module tb_chronomatron;
                 if(dut.run_seed !== fixed_seed(si[2:0]) ||
                    dut.level !== li[2:0] || !dut.run_fixed_mode)
                     $fatal(1,"Fixed seed/level/mode mismatch");
-                if (dut.input_left_ms !== 16'd120 ||
+                if (dut.input_left_ms !== (1200 - 150*li) ||
                     dut.display_seed_number !== si+1)
-                    $fatal(1,"Timeout must be uniform, and seed numbers must be 1..8");
+                    $fatal(1,"Timeout must decrease by the configured stage step, and seed numbers must be 1..8");
                 // AN7..AN0: seed hex, seed number, level, streak, hearts.
                 if (dut.digits !== {fixed_seed(si[2:0]), (si[3:0]+4'd1),
                                     (li[3:0]+4'd1), li[3:0], 4'd3})
@@ -237,7 +239,7 @@ module tb_chronomatron;
             flip(color);
         end
         wait_state(`CM_WRONG);
-        if(dut.failed_mask !== 8'h0c || dut.failed_at !== 3 ||
+        if(dut.failed_mask !== 8'h0c ||
            dut.timed_out || dut.lives !== 2)
             $fatal(1,"All-wrong-position mask or life count failed");
         sw[7:0]=0;ticks(SETTLE);
@@ -247,7 +249,7 @@ module tb_chronomatron;
         // No answer: input timer must expire and consume a second heart.
         wait_state(`CM_WRONG);
         if(!dut.timed_out || dut.failed_mask !== 0 || dut.lives !== 1 ||
-           dut.input_elapsed_ms !== 120)
+           dut.input_elapsed_ms !== 1200)
             $fatal(1,"Timed-out result mismatch");
         sw[7:0]=0;ticks(SETTLE);
         press_button(0);wait_state(`CM_INPUT);
@@ -257,7 +259,76 @@ module tb_chronomatron;
         press_button(1);wait_state(`CM_MENU);
         reset_n=0;ticks(8);
         if(dut.total_wins !== 0 || led[15]) $fatal(1,"CPU reset failed");
+        wait(deadline_regression_done);
         $display("PASS: 64 generated patterns, keyboard, random seed, error mask, timeout, lives");
         $finish;
+    end
+endmodule
+
+
+// Exercise the *production* 17-bit deadline parameters directly, at one
+// millisecond tick per simulation clock, independent of the accelerated top.
+module deadline_regression(input wire clk, output reg done = 0);
+    reg reset = 1, start = 0, restart = 0;
+    reg [3:0] answer_count = 0;
+    wire [3:0] state;
+    wire [2:0] level;
+    wire [16:0] input_left_ms, input_elapsed_ms;
+    wire timed_out;
+    wire [1:0] lives;
+    game_fsm #(.COUNTDOWN_MS(1), .FIRST_COLOR_MS(15),
+               .COLOR_STEP_MS(1), .GAP_MS(1)) fsm (
+        .clk(clk), .reset(reset), .ms_tick(1'b1), .start(start), .restart(restart),
+        .switches_clear(1'b1), .requested_seed(16'h1357), .requested_fixed_mode(1'b1),
+        .generator_done(1'b1), .answer_count(answer_count), .multiple_inputs(1'b0),
+        .correct(1'b1), .wrong_mask(8'd0),
+        .state(state), .lives(lives), .seed(), .fixed_mode(), .level(level),
+        .show_index(), .countdown(), .failed_mask(),
+        .timed_out(timed_out), .input_elapsed_ms(input_elapsed_ms),
+        .input_left_ms(input_left_ms), .accept_answer(), .clear_answer(),
+        .generate_start(), .level_passed(), .reset_streak(), .attempt_done()
+    );
+    task press_start;
+        begin
+            start = 1; @(negedge clk); start = 0;
+        end
+    endtask
+    task expect_state;
+        input [3:0] target;
+        integer cycles;
+        begin
+            cycles = 0;
+            while (state !== target && cycles < 130000) begin
+                @(negedge clk); cycles = cycles + 1;
+            end
+            if (state !== target) $fatal(1, "Production timer test: state %0d expected %0d", state, target);
+        end
+    endtask
+    integer li;
+    initial begin
+        repeat (3) @(negedge clk); reset = 0;
+        for (li=0; li<8; li=li+1) begin
+            press_start(); expect_state(`CM_INPUT);
+            if (level !== li[2:0] || input_left_ms !== (120000-15000*li))
+                $fatal(1, "Production deadline mismatch at level %0d: %0d", li+1, input_left_ms);
+            if (li<7) begin
+                answer_count = 8; expect_state(`CM_LEVEL_CLEAR); answer_count = 0;
+            end else begin
+                expect_state(`CM_WRONG);
+                if (!timed_out || input_elapsed_ms !== 17'd15000 || input_left_ms !== 0 || lives !== 2)
+                    $fatal(1, "Final-level production timeout failed");
+            end
+        end
+        // Retry after a failure: Level 1 must support a full 120 seconds.
+        press_start(); expect_state(`CM_INPUT);
+        if (input_left_ms !== 17'd120000) $fatal(1, "Level 1 retry deadline mismatch");
+        repeat (65536) @(negedge clk);
+        if (input_elapsed_ms !== 17'd65536 || input_left_ms !== 17'd54464)
+            $fatal(1, "Elapsed/remaining overflow at the old 16-bit boundary");
+        expect_state(`CM_WRONG);
+        if (!timed_out || input_elapsed_ms !== 17'd120000 || input_left_ms !== 0 || lives !== 1)
+            $fatal(1, "120-second production timeout failed");
+        done = 1;
+        $display("PASS: all eight production deadlines, 16-bit boundary, 15s and 120s timeout");
     end
 endmodule

@@ -9,10 +9,10 @@ module tb_uart;
     score_uart_logger #(.CLKS_PER_BIT(BIT_CYCLES)) dut (
         .clk(clk),.reset(reset),.log_event(log_event),
         .seed(16'ha42f),.fixed_mode(1'b0),.level(3'd4),
-        .pass(1'b0),.timeout(1'b0),.elapsed_ms(16'h1234),
+        .pass(1'b0),.timeout(1'b0),.elapsed_ms(17'h1D4C0),
         .error_mask(8'h0c),.tx(tx),.active(active)
     );
-    reg [7:0] expected [0:18];
+    reg [7:0] expected [0:19];
     reg [7:0] byte_read;
     integer i,b;
     task recv_byte;
@@ -29,16 +29,16 @@ module tb_uart;
         end
     endtask
     initial begin
-        // A42F,R,5,W,1234,0C<newline>
+        // A42F,R,5,W,1D4C0,0C<newline>
         expected[0]="A";expected[1]="4";expected[2]="2";expected[3]="F";
         expected[4]=",";expected[5]="R";expected[6]=",";
         expected[7]="5";expected[8]=",";expected[9]="W";
-        expected[10]=",";expected[11]="1";expected[12]="2";
-        expected[13]="3";expected[14]="4";expected[15]=",";
-        expected[16]="0";expected[17]="C";expected[18]=8'h0a;
+        expected[10]=",";expected[11]="1";expected[12]="D";
+        expected[13]="4";expected[14]="C";expected[15]="0";
+        expected[16]=",";expected[17]="0";expected[18]="C";expected[19]=8'h0a;
         repeat(10) @(negedge clk);reset=0;
         log_event=1;@(negedge clk);log_event=0;
-        for(i=0;i<19;i=i+1) begin
+        for(i=0;i<20;i=i+1) begin
             recv_byte();
             if(byte_read !== expected[i])
                 $fatal(1,"UART byte %0d expected %h got %h",i,expected[i],byte_read);

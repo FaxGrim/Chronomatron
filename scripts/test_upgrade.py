@@ -102,6 +102,24 @@ console.log(JSON.stringify(out));
             self.assertEqual(wb["History"].max_row, 4)
             self.assertEqual(wb["Best Times"].max_row, 2)
 
+    def test_long_uart_record_and_legacy_compatibility(self):
+        self.assertEqual(parse_frame("1357,F,1,T,1D4C0,00").answer_time_ms, 120000)
+        self.assertEqual(parse_frame("1357,F,2,P,186A0,00").answer_time_ms, 100000)
+        self.assertEqual(parse_frame("1357,F,1,P,FFFF,00").answer_time_ms, 65535)
+        self.assertIsNone(parse_frame("1357,F,1,T,20000,00"))
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "history.csv"
+            xlsx = Path(tmp) / "history.xlsx"
+            self.assertTrue(append_frame("1357,F,1,T,1D4C0,00", path, xlsx))
+            self.assertTrue(append_frame("1357,F,2,P,186A0,00", path, xlsx))
+            with path.open(newline="", encoding="utf-8") as source:
+                self.assertEqual([int(row["answer_time_ms"]) for row in csv.DictReader(source)], [120000,100000])
+            from openpyxl import load_workbook
+            book = load_workbook(xlsx, read_only=True)
+            self.assertEqual(book["History"].cell(2,6).value, 120000)
+            self.assertEqual(book["Best Times"].cell(2,4).value, 100000)
+            book.close()
+
     def test_board_io_constraints(self):
         s = (ROOT / "constraints" / "nexys_a7_100t.xdc").read_text()
         for index in range(16):
@@ -128,7 +146,7 @@ console.log(JSON.stringify(out));
         self.assertIn("heart_local_x < 20", video)
         self.assertIn("heart_slot < 3", video)
         for connection in (".lives(lives)", ".failed_mask(8'h0c)",
-                           ".timed_out(1'b0)", ".input_left_ms(16'd15000)"):
+                           ".timed_out(1'b0)", ".input_left_ms(17'd120000)"):
             self.assertIn(connection, tb)
         for pixel in ("expect_pixel(524, 14, 12'hf45)",
                       "expect_pixel(542, 18, 12'h112)",
@@ -145,12 +163,12 @@ console.log(JSON.stringify(out));
         self.assertIn("display_seed_number", top)
         self.assertIn("{display_seed, display_seed_number, level_number, streak", top)
         self.assertIn("frame_seed_number", renderer)
-        self.assertIn("FIXED 0  SEED 0000", renderer)
+        self.assertIn('"FIXED ", digit(frame_seed_number)', renderer)
 
     def test_solver_deadline_and_seed_numbering(self):
         for page in (ROOT / "solver" / "seed_solver.html", ROOT / "Chronomatron_Seed_Solver.html"):
             source = page.read_text(encoding="utf-8")
-            self.assertIn("const INPUT_LIMIT=[15,15,15,15,15,15,15,15];", source)
+            self.assertIn("const INPUT_LIMIT=[120,105,90,75,60,45,30,15];", source)
             self.assertIn("index+1", source)
             self.assertIn("Fixed seed number (1–8", source)
 
@@ -162,13 +180,50 @@ console.log(JSON.stringify(out));
         self.assertIn("sequence_generator.v", script)
         self.assertIn("score_uart_logger.v", script)
 
+    def test_pipeline_decimal_conversion_reference(self):
+        # Exhaustive reference check of the RTL's compare/subtract weights.
+        # This tests the arithmetic model, not actual HDL simulation.
+        weights = (100000,80000,40000,20000,10000,8000,4000,2000,1000)
+        for ms in range(1 << 17):
+            for rounding in (0,999):
+                remain, bcd = ms+rounding, 0
+                for i, weight in enumerate(weights):
+                    if remain >= weight:
+                        remain -= weight
+                        bcd |= 1 << (8-i)
+                result = ((bcd>>8)&1)*100 + ((bcd>>4)&15)*10 + (bcd&15)
+                if result != (ms+rounding)//1000:
+                    self.fail(f"bad conversion for {ms} rounding {rounding}")
+
+    def test_pipeline_wrong_position_reference(self):
+        for mask in range(256):
+            text = " "*16
+            for i in range(7,-1,-1):
+                if mask & (1<<i):
+                    text = str(i+1)+" "+text[:14]
+            self.assertEqual(text.strip().split(),
+                             [str(i+1) for i in range(8) if mask&(1<<i)])
+
+    def test_warning_cleanup_static(self):
+        top = (ROOT / "rtl" / "chronomatron_top.v").read_text()
+        renderer = (ROOT / "rtl" / "game_renderer.v").read_text()
+        self.assertLess(top.index("wire [3:0] state;"), top.index("if (start && (state"))
+        for name in ("rtl/game_fsm.v", "rtl/answer_checker.v", "rtl/chronomatron_top.v", "rtl/game_renderer.v"):
+            source = (ROOT / name).read_text()
+            self.assertNotIn("failed_at", source)
+            self.assertNotIn("wrong_position", source)
+        self.assertNotIn("heart_dx /",renderer)
+        self.assertNotIn("wrong_slot*8",renderer)
+        self.assertIn("chronomatron_ms_text",renderer)
+        self.assertIn("status_line <= status_next",renderer)
+
     def test_game_timing_contract(self):
         self.assertEqual(COLOR_TIMES_MS, (1500, 1400, 1300, 1200, 1100, 1000, 800, 600))
-        self.assertEqual(INPUT_LIMITS_MS, (15000,) * 8)
+        self.assertEqual(INPUT_LIMITS_MS, (120000,105000,90000,75000,60000,45000,30000,15000))
         for file in ("rtl/chronomatron_top.v", "rtl/game_fsm.v"):
             rtl = (ROOT / file).read_text()
-            self.assertIn("INPUT_LIMIT_L1_MS = 15000", rtl)
-            self.assertIn("INPUT_LIMIT_STEP_MS = 0", rtl)
+            self.assertIn("INPUT_LIMIT_L1_MS = 17'd120000", rtl)
+            self.assertIn("INPUT_LIMIT_STEP_MS = 17'd15000", rtl)
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

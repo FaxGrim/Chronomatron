@@ -1,9 +1,9 @@
 `timescale 1ns / 1ps
 // One ASCII CSV event per completed answer attempt:
-// SSSS,M,L,R,TTTT,EE\n
-// SSSS=16-bit seed HEX, M=F/R, L=1..8, R=P/W/T, TTTT=elapsed ms HEX,
+// SSSS,M,L,R,TTTTT,EE\n
+// SSSS=16-bit seed HEX, M=F/R, L=1..8, R=P/W/T, TTTTT=elapsed ms HEX,
 // EE=8-position error mask HEX (0x01 means first position wrong).
-// 19 bytes total; the PC script interprets this documented wire format.
+// 20 bytes total; the PC script interprets this documented wire format.
 module score_uart_logger #(
     parameter integer CLKS_PER_BIT = 868
 ) (
@@ -15,12 +15,13 @@ module score_uart_logger #(
     input wire [2:0] level,
     input wire pass,
     input wire timeout,
-    input wire [15:0] elapsed_ms,
+    input wire [16:0] elapsed_ms,
     input wire [7:0] error_mask,
     output wire tx,
     output reg active
 );
-    reg [15:0] record_seed, record_elapsed;
+    reg [15:0] record_seed;
+    reg [16:0] record_elapsed;
     reg [7:0] record_mask;
     reg record_fixed, record_pass, record_timeout;
     reg [2:0] record_level;
@@ -41,7 +42,8 @@ module score_uart_logger #(
     endfunction
     function [7:0] record_byte;
         input [4:0] idx;
-        input [15:0] saved_seed, saved_elapsed;
+        input [15:0] saved_seed;
+        input [16:0] saved_elapsed;
         input saved_fixed, saved_pass, saved_timeout;
         input [2:0] saved_level;
         input [7:0] saved_mask;
@@ -51,17 +53,18 @@ module score_uart_logger #(
                 1: record_byte = hex_ascii(saved_seed[11:8]);
                 2: record_byte = hex_ascii(saved_seed[7:4]);
                 3: record_byte = hex_ascii(saved_seed[3:0]);
-                4,6,8,10,15: record_byte = 8'h2c;
+                4,6,8,10,16: record_byte = 8'h2c;
                 5: record_byte = saved_fixed ? "F" : "R";
                 7: record_byte = "1" + {5'd0,saved_level};
                 9: record_byte = saved_timeout ? "T" : saved_pass ? "P" : "W";
-                11: record_byte = hex_ascii(saved_elapsed[15:12]);
-                12: record_byte = hex_ascii(saved_elapsed[11:8]);
-                13: record_byte = hex_ascii(saved_elapsed[7:4]);
-                14: record_byte = hex_ascii(saved_elapsed[3:0]);
-                16: record_byte = hex_ascii(saved_mask[7:4]);
-                17: record_byte = hex_ascii(saved_mask[3:0]);
-                18: record_byte = 8'h0a;
+                11: record_byte = hex_ascii({3'b000, saved_elapsed[16]});
+                12: record_byte = hex_ascii(saved_elapsed[15:12]);
+                13: record_byte = hex_ascii(saved_elapsed[11:8]);
+                14: record_byte = hex_ascii(saved_elapsed[7:4]);
+                15: record_byte = hex_ascii(saved_elapsed[3:0]);
+                17: record_byte = hex_ascii(saved_mask[7:4]);
+                18: record_byte = hex_ascii(saved_mask[3:0]);
+                19: record_byte = 8'h0a;
                 default: record_byte = 8'h00;
             endcase
         end
@@ -95,7 +98,7 @@ module score_uart_logger #(
                 tx_data <= record_byte(byte_index, record_seed, record_elapsed,
                     record_fixed, record_pass, record_timeout, record_level, record_mask);
                 tx_send <= 1;
-                if (byte_index == 18)
+                if (byte_index == 19)
                     active <= 0;
                 else
                     byte_index <= byte_index + 1'b1;

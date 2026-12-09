@@ -6,8 +6,8 @@ module game_fsm #(
     parameter [15:0] FIRST_COLOR_MS = 1500,
     parameter [15:0] COLOR_STEP_MS = 100,
     parameter [15:0] GAP_MS = 180,
-    parameter [15:0] INPUT_LIMIT_L1_MS = 15000,
-    parameter [15:0] INPUT_LIMIT_STEP_MS = 0
+    parameter [16:0] INPUT_LIMIT_L1_MS = 17'd120000,
+    parameter [16:0] INPUT_LIMIT_STEP_MS = 17'd15000
 ) (
     input wire clk,
     input wire reset,
@@ -21,7 +21,6 @@ module game_fsm #(
     input wire [3:0] answer_count,
     input wire multiple_inputs,
     input wire correct,
-    input wire [3:0] wrong_position,
     input wire [7:0] wrong_mask,
     output reg [3:0] state,
     output reg [1:0] lives,
@@ -30,11 +29,10 @@ module game_fsm #(
     output reg [2:0] level,
     output reg [2:0] show_index,
     output reg [1:0] countdown,
-    output reg [3:0] failed_at,
     output reg [7:0] failed_mask,
     output reg timed_out,
-    output reg [15:0] input_elapsed_ms,
-    output reg [15:0] input_left_ms,
+    output reg [16:0] input_elapsed_ms,
+    output reg [16:0] input_left_ms,
     output wire accept_answer,
     output wire clear_answer,
     output wire generate_start,
@@ -47,11 +45,22 @@ module game_fsm #(
     localparam [15:0] LATE_COLOR_STEP_MS = COLOR_STEP_MS << 1;
     wire time_up = ms_tick && remaining_ms == 1;
 
-    // Every level has the SAME 15-second answer deadline by default.
-    // The step parameter is kept for testbench compatibility; normally 0.
-    // Gameplay difficulty is governed by COLOR display duration, not answer time.
-    wire [15:0] current_input_limit =
-        INPUT_LIMIT_L1_MS - INPUT_LIMIT_STEP_MS * {13'd0, level};
+    // 120,105,90,75,60,45,30,15 seconds. A 17-bit ms counter
+    // can represent 120000; the separate color/countdown timer stays 16-bit.
+    // Select precomputed constants; avoid a runtime multiplier/subtractor.
+    reg [16:0] current_input_limit;
+    always @* begin
+        case (level)
+            3'd0: current_input_limit = INPUT_LIMIT_L1_MS;
+            3'd1: current_input_limit = INPUT_LIMIT_L1_MS - 1 * INPUT_LIMIT_STEP_MS;
+            3'd2: current_input_limit = INPUT_LIMIT_L1_MS - 2 * INPUT_LIMIT_STEP_MS;
+            3'd3: current_input_limit = INPUT_LIMIT_L1_MS - 3 * INPUT_LIMIT_STEP_MS;
+            3'd4: current_input_limit = INPUT_LIMIT_L1_MS - 4 * INPUT_LIMIT_STEP_MS;
+            3'd5: current_input_limit = INPUT_LIMIT_L1_MS - 5 * INPUT_LIMIT_STEP_MS;
+            3'd6: current_input_limit = INPUT_LIMIT_L1_MS - 6 * INPUT_LIMIT_STEP_MS;
+            default: current_input_limit = INPUT_LIMIT_L1_MS - 7 * INPUT_LIMIT_STEP_MS;
+        endcase
+    end
 
     assign accept_answer = state == `CM_INPUT && !restart;
     assign clear_answer = restart || state == `CM_MENU || state == `CM_PREPARE ||
@@ -71,7 +80,6 @@ module game_fsm #(
             level <= 0;
             show_index <= 0;
             countdown <= 0;
-            failed_at <= 0;
             failed_mask <= 0;
             timed_out <= 0;
             remaining_ms <= 0;
@@ -94,7 +102,6 @@ module game_fsm #(
                         lives <= 3;
                     level <= 0;
                     color_ms <= FIRST_COLOR_MS;
-                    failed_at <= 0;
                     failed_mask <= 0;
                     timed_out <= 0;
                     state <= `CM_PREPARE;
@@ -151,7 +158,7 @@ module game_fsm #(
                     end else if (multiple_inputs)
                         state <= `CM_RETRY_INPUT;
                     else if (ms_tick) begin
-                        if (input_elapsed_ms != 16'hffff)
+                        if (input_elapsed_ms != 17'h1ffff)
                             input_elapsed_ms <= input_elapsed_ms + 1'b1;
                         if (input_left_ms <= 1) begin
                             input_left_ms <= 0;
@@ -163,7 +170,6 @@ module game_fsm #(
                 end
 
                 `CM_CHECK: begin
-                    failed_at <= timed_out ? 0 : wrong_position;
                     failed_mask <= timed_out ? 0 : wrong_mask;
                     if (timed_out || !correct) begin
                         if (lives <= 1) begin
