@@ -6,8 +6,8 @@ module game_fsm #(
     parameter [15:0] FIRST_COLOR_MS = 1500,
     parameter [15:0] COLOR_STEP_MS = 100,
     parameter [15:0] GAP_MS = 180,
-    parameter [15:0] INPUT_LIMIT_L1_MS = 30000,
-    parameter [15:0] INPUT_LIMIT_STEP_MS = 3000
+    parameter [15:0] INPUT_LIMIT_L1_MS = 15000,
+    parameter [15:0] INPUT_LIMIT_STEP_MS = 0
 ) (
     input wire clk,
     input wire reset,
@@ -47,8 +47,9 @@ module game_fsm #(
     localparam [15:0] LATE_COLOR_STEP_MS = COLOR_STEP_MS << 1;
     wire time_up = ms_tick && remaining_ms == 1;
 
-    // Level timeouts: 30,27,24,21,18,15,12,9 seconds by default.
-    // Parameters can be shortened in simulation or tuned for gameplay.
+    // Every level has the SAME 15-second answer deadline by default.
+    // The step parameter is kept for testbench compatibility; normally 0.
+    // Gameplay difficulty is governed by COLOR display duration, not answer time.
     wire [15:0] current_input_limit =
         INPUT_LIMIT_L1_MS - INPUT_LIMIT_STEP_MS * {13'd0, level};
 

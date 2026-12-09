@@ -12,15 +12,15 @@ if (-not (Test-Path (Join-Path $target '.git'))) { throw "Not a Git clone: $targ
 $dirty = & git -C $target status --porcelain
 if ($LASTEXITCODE -ne 0) { throw 'Cannot read Git status.' }
 if ($dirty) { throw "Repository has uncommitted changes. Commit or stash first.`n$dirty" }
-# This package was reviewed against the latest GitHub merge that refined heart icons.
+# This package was reviewed against GitHub main AFTER the LFSR and teammate heart merges.
 # Refuse to silently overwrite teammate changes introduced after that commit.
-$expected = '30df1d9e8c263e9b6fea6409ee1c9b5457eda3e4'
+$expected = '46f787579e9a90fb57d14913870cbb23e0454647'
 $actual = (& git -C $target rev-parse HEAD).Trim()
 if ($LASTEXITCODE -ne 0) { throw 'Could not read Git HEAD.' }
 if ($actual -ne $expected -and -not $AllowDifferentBase) {
     throw "This archive was based on $expected but your clone is at $actual.`nReview upstream changes and rerun with -AllowDifferentBase only if you explicitly accept that risk."
 }
-$branch = 'feature/lfsr-random-heart-merge'
+$branch = 'feature/15s-led-7seg-vivado-refresh'
 if ((& git -C $target branch --list $branch)) {
     $branch = $branch + '-' + (Get-Date -Format 'yyyyMMdd-HHmmss')
 }

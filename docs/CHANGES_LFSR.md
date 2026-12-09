@@ -8,9 +8,9 @@ This is a **candidate implementation** prepared from the previously delivered so
 - Seed stays unchanged for the run and for same-seed retries. Each level has a separately derived deterministic 8-color permutation with no duplicates; Fixed Mode's 64 patterns are distinct.
 - LFSR period 65535, nonzero level-mixed state, Fisher–Yates shuffle with rejection of out-of-range swap candidates.
 - 3 hearts; a wrong or timed-out attempt loses one. A wrong result shows **all** differing positions, not only the first.
-- Input countdown 30/27/24/21/18/15/12/9 seconds (tunable). Display-color times remain 1500/1400/1300/1200/1100/1000/800/600 ms.
+- Input countdown 15 seconds for every level (tunable). Display-color times remain 1500/1400/1300/1200/1100/1000/800/600 ms.
 - A board-side UART writer emits one 19-byte CSV frame for each completed attempt, with result/time/mask/seed. PC-side logger persistently appends CSV and generates Excel History / Best Times sheets.
-- LED0–7 indicate the currently shown color during sequence display and switch/used color afterward. UI adds palette borders, labeled colors, n/8 progress and time remaining, switch-off prompt and success/fail flash.
+- LD0–LD7 stay OFF during color presentation (no answer leakage); they show the player's selected/used colors only while answering and on result screens. UI adds palette borders, labeled colors, n/8 progress and time remaining, switch-off prompt and success/fail flash.
 
 ## Verify before demo
 

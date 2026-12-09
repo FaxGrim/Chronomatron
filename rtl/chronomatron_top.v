@@ -8,8 +8,8 @@ module chronomatron_top #(
     parameter [15:0] FIRST_COLOR_MS = 1500,
     parameter [15:0] COLOR_STEP_MS = 100,
     parameter [15:0] GAP_MS = 180,
-    parameter [15:0] INPUT_LIMIT_L1_MS = 30000,
-    parameter [15:0] INPUT_LIMIT_STEP_MS = 3000,
+    parameter [15:0] INPUT_LIMIT_L1_MS = 15000,
+    parameter [15:0] INPUT_LIMIT_STEP_MS = 0,
     parameter integer UART_CLKS_PER_BIT = 868
 ) (
     input wire CLK100MHZ,
@@ -66,6 +66,7 @@ module chronomatron_top #(
     wire restart = rising[17] || key_restart;
 
     reg [2:0] previous_switch_seed, keyboard_seed_index;
+    reg [2:0] active_fixed_index;
     reg keyboard_seed_selected;
     wire [2:0] menu_fixed_index =
         keyboard_seed_selected && previous_switch_seed == switch_seed_index ?
@@ -73,10 +74,14 @@ module chronomatron_top #(
     always @(posedge clk) begin
         if (reset) begin
             previous_switch_seed <= 0;
+            active_fixed_index <= 0;
             keyboard_seed_index <= 0;
             keyboard_seed_selected <= 0;
         end else begin
             previous_switch_seed <= switch_seed_index;
+            if (start && (state == `CM_MENU || state == `CM_COMPLETE ||
+                          state == `CM_GAME_OVER))
+                active_fixed_index <= key_seed_valid ? key_seed_index : menu_fixed_index;
             if (state != `CM_MENU || restart)
                 keyboard_seed_selected <= 0;
             else if (key_seed_valid) begin
@@ -143,24 +148,30 @@ module chronomatron_top #(
         .reset_streak(reset_streak), .streak(streak), .total_wins(total_wins)
     );
     wire [3:0] level_number = {1'b0,level} + 4'd1;
-    reg [31:0] digits;
-    always @* begin
-        // Normal: four-digit hexadecimal seed, level, streak, lives, 0.
-        case (state)
-            `CM_WRONG: digits = {run_seed, 4'h0, level_number, 4'he, failed_at};
-            `CM_COUNTDOWN: digits = {run_seed, 12'h000, 2'b00, countdown};
-            default: digits = {run_seed, level_number, streak, 2'b00, lives, 4'h0};
-        endcase
-    end
+    // Physical 7-segment layout, from AN7 (left) to AN0 (right):
+    //  [seed hex digits 15:0] [fixed seed number] [level] [streak] [lives]
+    //  Fixed-seed number = 1..8; random mode = 0 (not a binary seed index).
+    //  No mode-specific digit rearrangement: values are always at the same place.
+    wire [3:0] menu_fixed_number = {1'b0, menu_fixed_index} + 4'd1;
+    wire [3:0] active_fixed_number = {1'b0, active_fixed_index} + 4'd1;
+    wire [3:0] display_seed_number =
+        (state == `CM_MENU) ? (selected_fixed_mode ? menu_fixed_number : 4'd0) :
+        (run_fixed_mode ? active_fixed_number : 4'd0);
+    wire [15:0] display_seed = (state == `CM_MENU) ?
+        (selected_fixed_mode ? fixed_seed_value : 16'h0000) : run_seed;
+    wire [31:0] digits = {display_seed, display_seed_number, level_number, streak, {2'b00,lives}};
     sevenseg_driver sevenseg (
         .clk(clk), .reset(reset), .ms_tick(ms_tick), .digits(digits),
         .seg_n(SEG_N), .an_n(AN_N), .dp_n(DP_N)
     );
 
-    wire [7:0] displayed_color_led = 8'b1 << show_color;
-    wire [7:0] led_colors = state == `CM_SHOW ? displayed_color_led :
-        ((state == `CM_INPUT || state == `CM_CHECK || state == `CM_LEVEL_CLEAR ||
-          state == `CM_WRONG) ? (stable[7:0] | used) : stable[7:0]);
+    // SECURITY / FAIR PLAY: LEDs must NEVER leak the sequence during memorization.
+    // LD0..LD7 only acknowledge the player's inputs during the answer phase.
+    // The current ROM/LFSR-generated show_color MUST NOT drive LD0..LD7.
+    wire [7:0] led_colors =
+        (state == `CM_INPUT || state == `CM_CHECK ||
+         state == `CM_LEVEL_CLEAR || state == `CM_WRONG ||
+         state == `CM_GAME_OVER) ? (stable[7:0] | used) : 8'b0;
     assign LED = {keyboard_seen, state == `CM_LEVEL_CLEAR || state == `CM_COMPLETE,
                   state == `CM_WRONG || state == `CM_RETRY_INPUT ||
                   state == `CM_GAME_OVER, state == `CM_INPUT, answer_count,
@@ -177,7 +188,6 @@ module chronomatron_top #(
     wire [9:0] x,y;
     wire active_video,hsync,vsync,frame_end;
     wire [11:0] pixel_rgb;
-    wire [15:0] display_seed = state == `CM_MENU ? fixed_seed_value : run_seed;
     wire display_fixed_mode = state == `CM_MENU ? selected_fixed_mode : run_fixed_mode;
     vga_sync video_timing (
         .clk(clk), .reset(reset), .pixel_tick(pixel_tick), .x(x), .y(y),
@@ -185,7 +195,8 @@ module chronomatron_top #(
     );
     game_renderer video (
         .clk(clk), .reset(reset), .frame_end(frame_end), .x(x), .y(y),
-        .state(state), .seed(display_seed), .fixed_mode(display_fixed_mode),
+        .state(state), .seed(display_seed), .seed_number(display_seed_number),
+        .fixed_mode(display_fixed_mode),
         .level(level), .countdown(countdown), .color_id(show_color),
         .show_index(show_index), .answer_count(answer_count), .used(used),
         .failed_at(failed_at), .failed_mask(failed_mask), .timed_out(timed_out),

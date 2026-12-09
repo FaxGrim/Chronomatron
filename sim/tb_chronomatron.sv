@@ -17,7 +17,7 @@ module tb_chronomatron;
     chronomatron_top #(
         .CLOCKS_PER_MS(MS_CLOCKS), .DEBOUNCE_MS(3), .COUNTDOWN_MS(5),
         .FIRST_COLOR_MS(10), .COLOR_STEP_MS(1), .GAP_MS(2),
-        .INPUT_LIMIT_L1_MS(120), .INPUT_LIMIT_STEP_MS(8),
+        .INPUT_LIMIT_L1_MS(120), .INPUT_LIMIT_STEP_MS(0),
         .UART_CLKS_PER_BIT(10)
     ) dut (
         .CLK100MHZ(clk), .CPU_RESETN(reset_n), .SW(sw),
@@ -160,12 +160,19 @@ module tb_chronomatron;
             for(li=0;li<8;li=li+1) begin
                 press_button(0);
                 wait_state(`CM_SHOW);
-                if(led[dut.show_color] !== 1'b1)
-                    $fatal(1,"LED should indicate the displayed color");
+                if(led[7:0] !== 8'h00)
+                    $fatal(1,"LED leaked the displayed sequence");
                 wait_state(`CM_INPUT);
                 if(dut.run_seed !== fixed_seed(si[2:0]) ||
                    dut.level !== li[2:0] || !dut.run_fixed_mode)
                     $fatal(1,"Fixed seed/level/mode mismatch");
+                if (dut.input_left_ms !== 16'd120 ||
+                    dut.display_seed_number !== si+1)
+                    $fatal(1,"Timeout must be uniform, and seed numbers must be 1..8");
+                // AN7..AN0: seed hex, seed number, level, streak, hearts.
+                if (dut.digits !== {fixed_seed(si[2:0]), (si[3:0]+4'd1),
+                                    (li[3:0]+4'd1), li[3:0], 4'd3})
+                    $fatal(1,"Seven-segment fields do not match seed/level/streak/lives");
                 expected=reference_pattern(fixed_seed(si[2:0]),li[2:0]);
                 if(dut.expected !== expected) $fatal(1,"LFSR RTL != reference seed %0d level %0d",si,li);
                 color_mask=0;
@@ -217,6 +224,8 @@ module tb_chronomatron;
         if(dut.run_fixed_mode || dut.run_seed === 16'hxxxx)
             $fatal(1,"Random seed was not captured");
         captured_random=dut.run_seed;
+        if (dut.display_seed_number !== 0)
+            $fatal(1,"Random mode should show seed number 0");
         if(dut.expected !== reference_pattern(captured_random,0))
             $fatal(1,"Random seed not reproducible");
         // Swapping answer positions 3 and 4 reports BOTH wrong slots.

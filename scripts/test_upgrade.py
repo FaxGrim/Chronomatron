@@ -90,7 +90,7 @@ console.log(JSON.stringify(out));
         with tempfile.TemporaryDirectory() as tmp:
             csv_path = Path(tmp) / "history.csv"
             xlsx = Path(tmp) / "history.xlsx"
-            for row in ("1357,F,1,P,002F,00", "A42F,R,5,W,1234,0C", "A42F,R,5,T,4650,00"):
+            for row in ("1357,F,1,P,002F,00", "A42F,R,5,W,1234,0C", "A42F,R,5,T,3A98,00"):
                 self.assertTrue(append_frame(row, csv_path, xlsx))
             with csv_path.open(newline="",encoding="utf-8") as source:
                 rows = list(csv.DictReader(source))
@@ -128,7 +128,7 @@ console.log(JSON.stringify(out));
         self.assertIn("heart_local_x < 20", video)
         self.assertIn("heart_slot < 3", video)
         for connection in (".lives(lives)", ".failed_mask(8'h0c)",
-                           ".timed_out(1'b0)", ".input_left_ms(16'd9000)"):
+                           ".timed_out(1'b0)", ".input_left_ms(16'd15000)"):
             self.assertIn(connection, tb)
         for pixel in ("expect_pixel(524, 14, 12'hf45)",
                       "expect_pixel(542, 18, 12'h112)",
@@ -136,9 +136,39 @@ console.log(JSON.stringify(out));
                       "expect_pixel(530, 18, 12'h556)"):
             self.assertIn(pixel, tb)
 
+    def test_no_led_answer_leak_and_readable_seed_number(self):
+        top = (ROOT / "rtl" / "chronomatron_top.v").read_text()
+        renderer = (ROOT / "rtl" / "game_renderer.v").read_text()
+        self.assertNotIn("displayed_color_led", top)
+        self.assertIn("wire [7:0] led_colors", top)
+        self.assertIn("state == `CM_INPUT", top)
+        self.assertIn("display_seed_number", top)
+        self.assertIn("{display_seed, display_seed_number, level_number, streak", top)
+        self.assertIn("frame_seed_number", renderer)
+        self.assertIn("FIXED 0  SEED 0000", renderer)
+
+    def test_solver_deadline_and_seed_numbering(self):
+        for page in (ROOT / "solver" / "seed_solver.html", ROOT / "Chronomatron_Seed_Solver.html"):
+            source = page.read_text(encoding="utf-8")
+            self.assertIn("const INPUT_LIMIT=[15,15,15,15,15,15,15,15];", source)
+            self.assertIn("index+1", source)
+            self.assertIn("Fixed seed number (1–8", source)
+
+    def test_source_refresh_when_reopening_vivado(self):
+        script = (ROOT / "scripts" / "create_project.tcl").read_text()
+        self.assertIn("open_project $chron_xpr", script)
+        self.assertIn("Missing Verilog source", script)
+        self.assertIn("get_files -quiet", script)
+        self.assertIn("sequence_generator.v", script)
+        self.assertIn("score_uart_logger.v", script)
+
     def test_game_timing_contract(self):
         self.assertEqual(COLOR_TIMES_MS, (1500, 1400, 1300, 1200, 1100, 1000, 800, 600))
-        self.assertEqual(INPUT_LIMITS_MS, (30000,27000,24000,21000,18000,15000,12000,9000))
+        self.assertEqual(INPUT_LIMITS_MS, (15000,) * 8)
+        for file in ("rtl/chronomatron_top.v", "rtl/game_fsm.v"):
+            rtl = (ROOT / file).read_text()
+            self.assertIn("INPUT_LIMIT_L1_MS = 15000", rtl)
+            self.assertIn("INPUT_LIMIT_STEP_MS = 0", rtl)
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

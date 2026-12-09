@@ -32,7 +32,7 @@
     <label>Seed source
       <select id="mode"><option value="fixed">Fixed (ROM)</option><option value="random">Captured / Random</option></select>
     </label>
-    <label id="fixedField">Fixed seed index (SW10–SW8)
+    <label id="fixedField">Fixed seed number (1–8, selected by SW10–SW8)
       <select id="fixedIndex"></select>
     </label>
     <label id="randomField" hidden>Captured seed (HEX 0000–FFFF)
@@ -51,7 +51,7 @@
 const FIXED_SEEDS=[0x1357,0xBEEF,0x369D,0x47AF,0x59C3,0x6E21,0x8B4D,0xA7F1];
 const LEVEL_NAMES=["Beginner","Intermediate","High","Grand","Supreme","Transcendent","Metaphysic","Ultrasequencer"];
 const COLOR_MS=[1500,1400,1300,1200,1100,1000,800,600];
-const INPUT_LIMIT=[30,27,24,21,18,15,12,9];
+const INPUT_LIMIT=[15,15,15,15,15,15,15,15];
 const COLORS=[
   ["Red","#ff4433","Q"],["Blue","#4477ff","W"],["Yellow","#ffee33","E"],
   ["Green","#33dd55","R"],["Purple","#aa55ee","A"],["Orange","#ff8833","S"],
@@ -76,7 +76,7 @@ const els={mode:document.getElementById("mode"),index:document.getElementById("f
   seed:document.getElementById("seedHex"),level:document.getElementById("level"),
   fixed:document.getElementById("fixedField"),random:document.getElementById("randomField"),
   summary:document.getElementById("summary"),sequence:document.getElementById("sequence")};
-FIXED_SEEDS.forEach((seed,index)=>els.index.add(new Option(`${index} → ${seed.toString(16).toUpperCase().padStart(4,'0')}`,String(index))));
+FIXED_SEEDS.forEach((seed,index)=>els.index.add(new Option(`No. ${index+1} → ${seed.toString(16).toUpperCase().padStart(4,'0')}`,String(index))));
 LEVEL_NAMES.forEach((name,index)=>els.level.add(new Option(`${index+1} · ${name}`,String(index))));
 function render(){
   const isFixed=els.mode.value==="fixed";
@@ -91,7 +91,7 @@ function render(){
   const seq=generateSequence(seed,level);
   els.summary.replaceChildren();
   const title=document.createElement("strong");
-  title.textContent=`${isFixed?"Fixed":"Captured"} seed 0x${bits} · Level ${level+1} (${LEVEL_NAMES[level]})`;
+  title.textContent=`${isFixed?"Fixed No. "+(Number(els.index.value)+1):"Captured"} seed 0x${bits} · Level ${level+1} (${LEVEL_NAMES[level]})`;
   const detail=document.createElement("div");
   detail.textContent=`Color display: ${(COLOR_MS[level]/1000).toFixed(1)} s/color · Answer time limit: ${INPUT_LIMIT[level]} seconds`;
   const binary=document.createElement("div");binary.className="meta";

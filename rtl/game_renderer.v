@@ -8,6 +8,7 @@ module game_renderer (
     input wire [9:0] x, y,
     input wire [3:0] state,
     input wire [15:0] seed,
+    input wire [3:0] seed_number,
     input wire fixed_mode,
     input wire [2:0] level,
     input wire [1:0] countdown,
@@ -31,6 +32,7 @@ module game_renderer (
 
     reg [3:0] frame_state, frame_answer_count, frame_failed_at, frame_streak;
     reg [15:0] frame_seed;
+    reg [3:0] frame_seed_number;
     reg frame_fixed, frame_timeout;
     reg [7:0] frame_failed_mask;
     reg [15:0] frame_elapsed_ms, frame_left_ms;
@@ -47,6 +49,7 @@ module game_renderer (
         if (reset) begin
             frame_state <= `CM_MENU;
             frame_seed <= 0;
+            frame_seed_number <= 1;
             frame_fixed <= 1;
             frame_timeout <= 0;
             frame_failed_mask <= 0;
@@ -67,6 +70,7 @@ module game_renderer (
         end else if (frame_end) begin
             frame_state <= state;
             frame_seed <= seed;
+            frame_seed_number <= seed_number;
             frame_fixed <= fixed_mode;
             frame_timeout <= timed_out;
             frame_failed_mask <= failed_mask;
@@ -292,11 +296,27 @@ module game_renderer (
             METADATA: begin
                 if (frame_state == `CM_MENU && !frame_fixed)
                     line = "RANDOM MODE   SEED LOCKS AT START   ";
-                else
-                    line = {"SEED ", hex_digit(frame_seed[15:12]),
-                            hex_digit(frame_seed[11:8]), hex_digit(frame_seed[7:4]),
-                            hex_digit(frame_seed[3:0]), "  LV ", digit(level_digit),
-                            "  ", level_name(frame_level), 24'd0};
+                else begin
+                    // Show the FIXED seed choice as a user-friendly number 1..8.
+                    // In RANDOM mode the index slot is unused; the captured
+                    // 16-bit hexadecimal seed is still visible to the solver.
+                    if (frame_fixed) begin
+                        line = "FIXED 0  SEED 0000  LV 0            ";
+                        line[287 - 6*8 -: 8] = digit(frame_seed_number);
+                        line[287 - 14*8 -: 8] = hex_digit(frame_seed[15:12]);
+                        line[287 - 15*8 -: 8] = hex_digit(frame_seed[11:8]);
+                        line[287 - 16*8 -: 8] = hex_digit(frame_seed[7:4]);
+                        line[287 - 17*8 -: 8] = hex_digit(frame_seed[3:0]);
+                        line[287 - 23*8 -: 8] = digit(level_digit);
+                    end else begin
+                        line = "RANDOM SEED 0000  LV 0              ";
+                        line[287 - 12*8 -: 8] = hex_digit(frame_seed[15:12]);
+                        line[287 - 13*8 -: 8] = hex_digit(frame_seed[11:8]);
+                        line[287 - 14*8 -: 8] = hex_digit(frame_seed[7:4]);
+                        line[287 - 15*8 -: 8] = hex_digit(frame_seed[3:0]);
+                        line[287 - 21*8 -: 8] = digit(level_digit);
+                    end
+                end
             end
             STATUS: begin
                 case (frame_state)

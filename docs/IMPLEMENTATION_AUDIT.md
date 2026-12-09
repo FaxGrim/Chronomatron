@@ -11,7 +11,7 @@
 | 16-bit LFSR, 8 unique colors for each level, deterministic | Implemented in source | `rtl/sequence_generator.v`, `scripts/sequence_model.py` |
 | Same Random 16-bit seed reproduces every level in Solver | Host-validated | `solver/seed_solver.html`, `scripts/test_upgrade.py` |
 | 3 lives, wrong/timeout loses life | Implemented in source | `rtl/game_fsm.v`, `rtl/game_renderer.v` |
-| Answer time limit by level | Implemented in source | `rtl/game_fsm.v` (30→9 s) |
+| Answer time limit by level | Implemented in source | `rtl/game_fsm.v` (15 s across all levels) |
 | All wrong answer positions rather than only first | Implemented in source | `rtl/answer_checker.v`, `rtl/game_renderer.v` |
 | Permanent CSV/Excel scoreboard | Host write test passed; UART not hardware-tested | `rtl/score_uart_logger.v`, `rtl/uart_tx.v`, `scripts/scoreboard_logger.py` |
 | LED LD0–7 show active color, then switch/used colors | Implemented in source | `rtl/chronomatron_top.v` |

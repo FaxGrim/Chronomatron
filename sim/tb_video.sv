@@ -23,11 +23,11 @@ module tb_video;
     wire [11:0] rgb;
     game_renderer renderer (
         .clk(clk), .reset(reset), .frame_end(render_capture), .x(render_x), .y(render_y),
-        .state(state), .seed(16'hA42F), .fixed_mode(1'b1), .level(3'd7), .countdown(2'd3),
+        .state(state), .seed(16'hA42F), .seed_number(4'd3), .fixed_mode(1'b1), .level(3'd7), .countdown(2'd3),
         .color_id(color_id), .show_index(3'd2), .answer_count(4'd3),
         .used(8'h07), .failed_at(4'd3), .failed_mask(8'h0c),
         .timed_out(1'b0), .input_elapsed_ms(16'd4200),
-        .input_left_ms(16'd9000), .lives(lives), .streak(4'd2),
+        .input_left_ms(16'd15000), .lives(lives), .streak(4'd2),
         .total_wins(12'h089), .keyboard_seen(1'b1), .rgb(rgb)
     );
 
