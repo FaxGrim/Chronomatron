@@ -13,17 +13,17 @@ module tb_chronomatron;
     deadline_regression deadline_check (.clk(clk), .done(deadline_regression_done));
     reg reset_n=0;
     reg [15:0] sw=0;
-    reg btnd=0,btnc=0,ps2_clk=1,ps2_data=1;
+    reg btnd=0,btnc=0,btnu=0,ps2_clk=1,ps2_data=1;
     wire [15:0] led;
     wire uart_tx;
     chronomatron_top #(
         .CLOCKS_PER_MS(MS_CLOCKS), .DEBOUNCE_MS(3), .COUNTDOWN_MS(5),
-        .FIRST_COLOR_MS(10), .COLOR_STEP_MS(1), .GAP_MS(2),
+        .FIRST_COLOR_MS(10), .COLOR_STEP_MS(1),
         .INPUT_LIMIT_L1_MS(1200), .INPUT_LIMIT_STEP_MS(150),
-        .UART_CLKS_PER_BIT(10)
+        .UART_CLKS_PER_BIT(10), .SECRET_HOLD_MS(20)
     ) dut (
         .CLK100MHZ(clk), .CPU_RESETN(reset_n), .SW(sw),
-        .BTND(btnd), .BTNC(btnc), .PS2_CLK(ps2_clk), .PS2_DATA(ps2_data),
+        .BTND(btnd), .BTNC(btnc), .BTNU(btnu), .PS2_CLK(ps2_clk), .PS2_DATA(ps2_data),
         .VGA_R(), .VGA_G(), .VGA_B(), .VGA_HS(), .VGA_VS(),
         .SEG_N(), .DP_N(), .AN_N(), .LED(led), .UART_RXD_OUT(uart_tx)
     );
@@ -163,6 +163,22 @@ module tb_chronomatron;
         tap_key(8'h5a);
         if (dut.title_active || dut.state !== `CM_MENU)
             $fatal(1,"Enter must dismiss the title without also starting a game");
+
+        // Hidden view: short press does nothing, hold opens, release and new press closes.
+        btnu=1; ticks(SETTLE); btnu=0; ticks(SETTLE);
+        if (dut.menu_view !== 0 || dut.state !== `CM_MENU) $fatal(1,"Short BTNU changed menu");
+        btnu=1; ticks(30*MS_CLOCKS);
+        if (dut.menu_view !== 3 || dut.state !== `CM_MENU) $fatal(1,"Hidden view failed to open");
+        ticks(30*MS_CLOCKS);
+        if (dut.menu_view !== 3) $fatal(1,"Held BTNU retriggered");
+        press_button(0);
+        if (dut.menu_view !== 3 || dut.state !== `CM_MENU || dut.lives !== 3 || dut.total_wins !== 0)
+            $fatal(1,"Hidden view leaked into gameplay");
+        btnu=0; ticks(SETTLE); btnu=1; ticks(SETTLE);
+        if (dut.menu_view !== 0 || dut.state !== `CM_MENU) $fatal(1,"Hidden view failed to close");
+        ticks(30*MS_CLOCKS);
+        if (dut.menu_view !== 0) $fatal(1,"Exit hold reopened hidden view");
+        btnu=0; ticks(SETTLE);
         total_clears=0;
         sw[15]=1;
         ticks(SETTLE);
@@ -266,6 +282,7 @@ module tb_chronomatron;
         if(dut.lives !== 0 || !dut.timed_out)
             $fatal(1,"Third heart was not lost");
         press_button(1);wait_state(`CM_MENU);
+        if (dut.last_time_ms !== 17'd1200) $fatal(1,"Last completed attempt time lost on return to menu");
         reset_n=0;ticks(8);
         if(dut.total_wins !== 0 || led[15]) $fatal(1,"CPU reset failed");
         wait(deadline_regression_done);
@@ -281,18 +298,17 @@ module deadline_regression(input wire clk, output reg done = 0);
     reg reset = 1, start = 0, restart = 0;
     reg [3:0] answer_count = 0;
     wire [3:0] state;
-    wire [2:0] level;
+    wire [2:0] level, show_index;
     wire [16:0] input_left_ms, input_elapsed_ms;
     wire timed_out;
     wire [1:0] lives;
-    game_fsm #(.COUNTDOWN_MS(1), .FIRST_COLOR_MS(15),
-               .COLOR_STEP_MS(1), .GAP_MS(1)) fsm (
+    game_fsm #(.COUNTDOWN_MS(1)) fsm (
         .clk(clk), .reset(reset), .ms_tick(1'b1), .start(start), .restart(restart),
         .switches_clear(1'b1), .requested_seed(16'h1357), .requested_fixed_mode(1'b1),
         .generator_done(1'b1), .answer_count(answer_count), .multiple_inputs(1'b0),
         .correct(1'b1), .wrong_mask(8'd0),
         .state(state), .lives(lives), .seed(), .fixed_mode(), .level(level),
-        .show_index(), .countdown(), .failed_mask(),
+        .show_index(show_index), .countdown(), .failed_mask(),
         .timed_out(timed_out), .input_elapsed_ms(input_elapsed_ms),
         .input_left_ms(input_left_ms), .accept_answer(), .clear_answer(),
         .generate_start(), .level_passed(), .reset_streak(), .attempt_done()
@@ -313,11 +329,30 @@ module deadline_regression(input wire clk, output reg done = 0);
             if (state !== target) $fatal(1, "Production timer test: state %0d expected %0d", state, target);
         end
     endtask
+    task verify_continuous_colors;
+        input integer stage_index;
+        integer position, tick, duration;
+        begin
+            case (stage_index)
+                0: duration=1500; 1: duration=1400; 2: duration=1300; 3: duration=1200;
+                4: duration=1100; 5: duration=1000; 6: duration=800; default: duration=600;
+            endcase
+            expect_state(`CM_SHOW);
+            for (position=0;position<8;position=position+1) begin
+                for (tick=0;tick<duration;tick=tick+1) begin
+                    if (state !== `CM_SHOW || show_index !== position[2:0])
+                        $fatal(1,"Unexpected gap/color duration: stage=%0d position=%0d tick=%0d",stage_index+1,position+1,tick);
+                    @(negedge clk);
+                end
+            end
+            if (state !== `CM_ARM_INPUT) $fatal(1,"Eighth color did not end directly in input preparation");
+        end
+    endtask
     integer li;
     initial begin
         repeat (3) @(negedge clk); reset = 0;
         for (li=0; li<8; li=li+1) begin
-            press_start(); expect_state(`CM_INPUT);
+            press_start(); verify_continuous_colors(li); expect_state(`CM_INPUT);
             if (level !== li[2:0] || input_left_ms !== (120000-15000*li))
                 $fatal(1, "Production deadline mismatch at level %0d: %0d", li+1, input_left_ms);
             if (li<7) begin
@@ -338,6 +373,6 @@ module deadline_regression(input wire clk, output reg done = 0);
         if (!timed_out || input_elapsed_ms !== 17'd120000 || input_left_ms !== 0 || lives !== 1)
             $fatal(1, "120-second production timeout failed");
         done = 1;
-        $display("PASS: all eight production deadlines, 16-bit boundary, 15s and 120s timeout");
+        $display("PASS: continuous eight-color display at all stages, deadlines, 16-bit boundary and timeouts");
     end
 endmodule

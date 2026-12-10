@@ -5,7 +5,6 @@ module game_fsm #(
     parameter [15:0] COUNTDOWN_MS = 1000,
     parameter [15:0] FIRST_COLOR_MS = 1500,
     parameter [15:0] COLOR_STEP_MS = 100,
-    parameter [15:0] GAP_MS = 180,
     parameter [16:0] INPUT_LIMIT_L1_MS = 17'd120000,
     parameter [16:0] INPUT_LIMIT_STEP_MS = 17'd15000
 ) (
@@ -133,15 +132,10 @@ module game_fsm #(
                     if (show_index == 7)
                         state <= `CM_ARM_INPUT;
                     else begin
-                        remaining_ms <= GAP_MS;
-                        state <= `CM_GAP;
+                        // No inter-color gap: advance directly to the next unique color.
+                        show_index <= show_index + 1'b1;
+                        remaining_ms <= color_ms;
                     end
-                end
-
-                `CM_GAP: if (time_up) begin
-                    show_index <= show_index + 1'b1;
-                    remaining_ms <= color_ms;
-                    state <= `CM_SHOW;
                 end
 
                 `CM_ARM_INPUT: if (switches_clear) begin

@@ -29,7 +29,7 @@ set required_rtl {
     sequence_generator.v clock_timer.v input_debouncer.v answer_buffer.v
     answer_checker.v score_tracker.v vga_sync.v game_renderer.v font5x7.v
     sevenseg_driver.v keyboard_controls.v ps2_receiver.v uart_tx.v
-    score_uart_logger.v
+    score_uart_logger.v prism_ui.vh prism_map.mem prism_tiles.mem prism_logo.mem
 }
 foreach file $required_rtl {
     if {![file isfile [file join $chron_rtl $file]]} {
@@ -53,6 +53,10 @@ if {[llength [get_files -quiet $chron_header]] == 0} {
     add_files -fileset sources_1 -norecurse $chron_header
 }
 set_property file_type {Verilog Header} [get_files $chron_header]
+set_property file_type {Verilog Header} [get_files [file join $chron_rtl prism_ui.vh]]
+foreach asset {prism_map.mem prism_tiles.mem prism_logo.mem} {
+    set_property file_type {Memory Initialization Files} [get_files [file join $chron_rtl $asset]]
+}
 set_property include_dirs [list $chron_rtl] [get_filesets sources_1]
 set_property top chronomatron_top [get_filesets sources_1]
 

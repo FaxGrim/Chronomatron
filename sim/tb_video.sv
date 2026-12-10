@@ -30,7 +30,7 @@ module tb_video;
     reg [7:0] used_in = 8'h07, failed_in = 8'h0c;
     reg [23:0] sub_ans_in = {3'd7,3'd6,3'd5,3'd4,3'd3,3'd2,3'd1,3'd0};
     reg timeout_in = 1'b0;
-    reg [16:0] elapsed_in = 17'd105000, left_in = 17'd120000, best_t_in = 17'd12000;
+    reg [16:0] elapsed_in = 17'd105000, left_in = 17'd120000, best_t_in = 17'd12000, last_t_in = 17'd105000;
     reg [1:0] lives = 2'd3;
     reg [3:0] streak_in = 4'd2, best_s_in = 4'd5;
     reg [11:0] wins_in = 12'h089;
@@ -48,7 +48,7 @@ module tb_video;
         .failed_mask(failed_in), .timed_out(timeout_in),
         .input_elapsed_ms(elapsed_in), .input_left_ms(left_in),
         .lives(lives), .streak(streak_in), .best_streak(best_s_in),
-        .best_time_ms(best_t_in), .total_wins(wins_in),
+        .best_time_ms(best_t_in), .last_time_ms(last_t_in), .total_wins(wins_in),
         .keyboard_seen(kb_mode), .rgb(rgb)
     );
 
@@ -105,6 +105,21 @@ module tb_video;
             default: pixel_case = 0;
         endcase
     endfunction
+    function [11:0] gameplay_color(input integer id);
+        case (id)
+            0: gameplay_color=12'hf43; 1: gameplay_color=12'h47f;
+            2: gameplay_color=12'hfe3; 3: gameplay_color=12'h3d5;
+            4: gameplay_color=12'ha5e; 5: gameplay_color=12'hf83;
+            6: gameplay_color=12'h3dc; default: gameplay_color=12'hf8c;
+        endcase
+    endfunction
+    task capture_view;
+        begin
+            @(negedge clk); render_capture=1;
+            @(negedge clk); render_capture=0;
+            repeat (14) @(negedge clk);
+        end
+    endtask
     reg capture_case;
     reg [9:0] sample_x, sample_y;
     reg [11:0] expected_rgb;
@@ -190,6 +205,67 @@ module tb_video;
         if (rgb !== 12'h001)
             $fatal(1, "Title background was not active");
 
+        // Hidden view: black background and the existing center mirror ball change colors.
+        title_mode = 0; state = `CM_MENU; menu_view = 3;
+        render_capture = 1; @(negedge clk); render_capture = 0;
+        render_x = 0; render_y = 0; repeat (6) @(negedge clk);
+        if (rgb !== 12'h001) $fatal(1,"Hidden view background not isolated");
+        render_x = 320; render_y = 240; repeat (6) @(negedge clk);
+        // The animation must progress even when no game input is accepted.
+        begin : egg_color_check
+            reg [11:0] first_color;
+            reg changed;
+            integer k;
+            first_color = rgb; changed = 0;
+            for (k=0; k<64; k=k+1) begin
+                render_capture = 1; @(negedge clk); render_capture = 0;
+                repeat (6) @(negedge clk);
+                if (rgb !== first_color && rgb !== 12'h001 && (^rgb !== 1'bx)) changed = 1;
+            end
+            if (!changed) $fatal(1,"Hidden view mirror ball did not change color");
+        end
+        menu_view = 0; render_capture = 1; @(negedge clk); render_capture = 0;
+        repeat (6) @(negedge clk);
+
+        // All 56 ordered, distinct color transitions, using the actual tile ROM
+        // pixel whose palette entry is the unshaded gameplay color.
+        begin : continuous_color_pixels
+            integer a,b;
+            state=`CM_SHOW; title_mode=0; menu_view=0;
+            render_x=270; render_y=230;
+            for (a=0;a<8;a=a+1) begin
+                for (b=0;b<8;b=b+1) if (a!=b) begin
+                    color_id=a[2:0]; show_idx_in=0; capture_view();
+                    if (rgb !== gameplay_color(a)) $fatal(1,"Wrong initial color %0d: %h",a,rgb);
+                    // The output must not change mid-frame, even if live inputs do.
+                    color_id=b[2:0]; show_idx_in=1;
+                    repeat (6) @(negedge clk);
+                    if (rgb !== gameplay_color(a)) $fatal(1,"Mid-frame color changed");
+                    capture_view();
+                    if (rgb !== gameplay_color(b) || renderer.frame_show_index !== 3'd1)
+                        $fatal(1,"Wrong direct color transition %0d to %0d: %h",a,b,rgb);
+                end
+            end
+        end
+        // Bar endpoints are exact at all production deadlines; half scale is
+        // within two logical pixels (fixed-point approximation).
+        begin : timer_bar_checks
+            integer lv,limit_ms;
+            state=`CM_INPUT;
+            for (lv=0;lv<8;lv=lv+1) begin
+                level_in=lv[2:0]; limit_ms=120000-15000*lv;
+                left_in=limit_ms; capture_view();
+                if (renderer.bar_end !== 9'd302) $fatal(1,"Full timer bar wrong at level %0d",lv+1);
+                left_in=limit_ms/2; capture_view();
+                if (renderer.bar_end < 158 || renderer.bar_end > 162) $fatal(1,"Half timer bar wrong at level %0d",lv+1);
+                left_in=0; capture_view();
+                if (renderer.bar_end !== 9'd18) $fatal(1,"Empty timer bar wrong at level %0d",lv+1);
+            end
+        end
+        state=`CM_MENU; menu_view=1; elapsed_in=0; last_t_in=17'd105000;
+        capture_view();
+        if (renderer.sb3_line[287:256] !== "105S") $fatal(1,"Scoreboard Last Time must use completed attempt time");
+
         // 4. Seven-segment digit scan verification
         for (i = 1; i <= 8; i = i + 1) begin
             scan_tick = 1; @(negedge clk);
@@ -244,7 +320,7 @@ module vga_output_regression(input wire clk, input wire reset, output reg done =
     wire [3:0] red, green, blue;
     wire hs, vs;
     chronomatron_top dut(.CLK100MHZ(clk), .CPU_RESETN(!reset), .SW(16'd0),
-        .BTND(1'b0), .BTNC(1'b0), .PS2_CLK(1'b1), .PS2_DATA(1'b1),
+        .BTND(1'b0), .BTNC(1'b0), .BTNU(1'b0), .PS2_CLK(1'b1), .PS2_DATA(1'b1),
         .VGA_R(red), .VGA_G(green), .VGA_B(blue), .VGA_HS(hs), .VGA_VS(vs));
     integer warmup = 3, x = 0, y = 0;
     time previous_edge;

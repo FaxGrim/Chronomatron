@@ -128,31 +128,21 @@ console.log(JSON.stringify(out));
         self.assertIn("PACKAGE_PIN D4",s)  # UART bridge FPGA TX
         self.assertIn("UART_RXD_OUT",s)
 
-    def test_pr2_heart_shape_and_video_ports(self):
-        """Guard the teammate's merged heart revision against stale ZIP overwrite.
-
-        Static regression: this does not replace the RTL video simulation.
-        """
+    def test_prism_silver_video_sources(self):
         video = (ROOT / "rtl" / "game_renderer.v").read_text()
         tb = (ROOT / "sim" / "tb_video.sv").read_text()
-        expected_rows = (
-            "0011001100", "0111111110", "1111111111",
-            "0011111100", "0001111000", "0001111000",
-        )
-        for bits in set(expected_rows):
+        include = (ROOT / "rtl" / "prism_ui.vh").read_text()
+        for bits in ("0011001100", "0111111110", "1111111111", "0011111100", "0001111000"):
             self.assertIn("10'b" + bits, video)
-        self.assertIn("wire [9:0] heart_dx = x - 10'd520", video)
-        self.assertIn("wire [9:0] heart_dy = y - 10'd14", video)
-        self.assertIn("heart_local_x < 20", video)
-        self.assertIn("heart_slot < 3", video)
-        for connection in (".lives(lives)", ".failed_mask(8'h0c)",
-                           ".timed_out(1'b0)", ".input_left_ms(17'd120000)"):
+        for asset in ("prism_map.mem", "prism_tiles.mem", "prism_logo.mem"):
+            self.assertTrue((ROOT / "rtl" / asset).stat().st_size > 0)
+            self.assertIn(asset, video + include)
+        for connection in (".lives(lives)", ".failed_mask(failed_in)", ".timed_out(timeout_in)", ".input_left_ms(left_in)"):
             self.assertIn(connection, tb)
-        for pixel in ("expect_pixel(524, 14, 12'hf45)",
-                      "expect_pixel(542, 18, 12'h112)",
-                      "expect_pixel(578, 18, 12'h556)",
-                      "expect_pixel(530, 18, 12'h556)"):
-            self.assertIn(pixel, tb)
+        self.assertIn("vga_output_regression", tb)
+        self.assertIn("12'hf56", tb)
+        self.assertIn("12'h435", tb)
+        self.assertIn("level_name(frame_level)", include)
 
     def test_no_led_answer_leak_and_readable_seed_number(self):
         top = (ROOT / "rtl" / "chronomatron_top.v").read_text()
@@ -163,7 +153,7 @@ console.log(JSON.stringify(out));
         self.assertIn("display_seed_number", top)
         self.assertIn("{display_seed, display_seed_number, level_number, streak", top)
         self.assertIn("frame_seed_number", renderer)
-        self.assertIn('"FIXED ", digit(frame_seed_number)', renderer)
+        self.assertIn('"SEED MODE: FIXED ", digit(frame_seed_number)', renderer)
 
     def test_solver_deadline_and_seed_numbering(self):
         for page in (ROOT / "solver" / "seed_solver.html", ROOT / "Chronomatron_Seed_Solver.html"):
@@ -207,7 +197,7 @@ console.log(JSON.stringify(out));
     def test_warning_cleanup_static(self):
         top = (ROOT / "rtl" / "chronomatron_top.v").read_text()
         renderer = (ROOT / "rtl" / "game_renderer.v").read_text()
-        self.assertLess(top.index("wire [3:0] state;"), top.index("if (start && (state"))
+        self.assertLess(top.index("wire [3:0] state;"), top.index("if (fsm_start && (state"))
         for name in ("rtl/game_fsm.v", "rtl/answer_checker.v", "rtl/chronomatron_top.v", "rtl/game_renderer.v"):
             source = (ROOT / name).read_text()
             self.assertNotIn("failed_at", source)
@@ -215,7 +205,26 @@ console.log(JSON.stringify(out));
         self.assertNotIn("heart_dx /",renderer)
         self.assertNotIn("wrong_slot*8",renderer)
         self.assertIn("chronomatron_ms_text",renderer)
-        self.assertIn("status_line <= status_next",renderer)
+        self.assertIn("top_l_line <= top_l_next",renderer)
+        self.assertNotIn("toast_line", renderer)
+        self.assertNotIn('KEEP = "TRUE"', top)
+        self.assertIn("BUFG pixel_clock_buffer", top)
+        self.assertIn("pixel_clock_buffer/O", (ROOT / "constraints" / "nexys_a7_100t.xdc").read_text())
+
+    def test_hidden_view_isolation_contract(self):
+        top = (ROOT / "rtl" / "chronomatron_top.v").read_text()
+        video = (ROOT / "rtl" / "game_renderer.v").read_text()
+        tb = (ROOT / "sim" / "tb_chronomatron.sv").read_text()
+        self.assertIn("SECRET_HOLD_MS = 2000", top)
+        self.assertIn("secret_release_required", top)
+        self.assertIn("secret_eligible = state == `CM_MENU", top)
+        self.assertIn("&& !secret_enter) : start", top)
+        self.assertIn("egg_frame ? s2_base", video)
+        self.assertIn("!title_active", top)
+        self.assertIn("Enter must dismiss the title", tb)
+        self.assertIn("frame_anim[5:3]", video)
+        self.assertIn("Hidden view leaked into gameplay", tb)
+        self.assertIn("PACKAGE_PIN M18", (ROOT / "constraints" / "nexys_a7_100t.xdc").read_text())
 
     def test_game_timing_contract(self):
         self.assertEqual(COLOR_TIMES_MS, (1500, 1400, 1300, 1200, 1100, 1000, 800, 600))

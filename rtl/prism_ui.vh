@@ -6,14 +6,14 @@ reg [3:0] scene;
 always @* begin
     case (frame_state)
         `CM_MENU: scene = frame_menu_view==0 ? {1'b0,frame_menu_cursor,beat} : SECONDARY;
-        `CM_SHOW, `CM_GAP: scene=MEMORY;
+        `CM_SHOW: scene=MEMORY;
         `CM_INPUT, `CM_CHECK: scene=INPUT_SCREEN;
         `CM_WRONG: scene=frame_timeout ? TIMEOUT_SCREEN : RECAP;
         `CM_COUNTDOWN: scene=COUNT_IN;
         default: scene=SECONDARY;
     endcase
 end
-wire toast_area = toast_frames!=0 && x>=248 && x<392 && y>=46 && y<68;
+wire toast_area = toast_visible && x>=248 && x<392 && y>=46 && y<68;
 wire retry_screen = frame_state==`CM_RETRY_INPUT;
 wire keep_mirror = retry_screen && x>=288 && x<352 && y>=34;
 wire use_design = !frame_title_active && !toast_area &&
@@ -30,7 +30,9 @@ always @(posedge clk) begin
     board_bit1<=x>=400 && x<412 && y>=8 && y<16 && board_bits[11-(x-400)];
     board_bit2<=board_bit1;
 end
-wire [8:0] bar_end = 18 + ((timer_bar_w * 9'd284) >> 8);
+// Explicit product width: 256 * 284 = 72704, which needs 17 bits.
+wire [17:0] bar_pixels = timer_bar_w * 18'd284;
+wire [8:0] bar_end = 9'd18 + bar_pixels[16:8];
 (* rom_style="block" *) reg [11:0] tile_map [0:24575];
 (* rom_style="block" *) reg [7:0] tile_pixels [0:229567];
 initial begin
@@ -49,7 +51,8 @@ always @(posedge clk) begin
     design1 <= use_design;
     design2 <= design1;
 end
-wire [3:0] mirror_id = frame_state==`CM_GAP ? 4'd8 : {1'b0,frame_color};
+// The gameplay ball always uses the captured color ID, with no neutral gap.
+wire [3:0] mirror_id = {1'b0,frame_color};
 localparam [107:0] MIRROR_RAMP_0=108'h112112112112112112112112112;
 wire [11:0] mirror_tone_0=MIRROR_RAMP_0[mirror_id*12 +: 12];
 localparam [107:0] MIRROR_RAMP_1=108'h234424134422324133432224422;
@@ -349,7 +352,8 @@ reg [2:0] live_x,live_y;
 reg [11:0] live_ink;
 wire [159:0] label_menu_seed={frame_fixed ? "SEED FIXED  " : "SEED RANDOM ", frame_fixed ? digit(frame_seed_number) : 8'h20, " / ", seed_letters};
 wire [63:0] label_device=frame_keyboard ? "KEYBOARD" : "BOARD   ";
-wire [127:0] label_level_seed={"LV ", digit(level_digit), " / SEED ",seed_letters};
+// 30 characters, ending before the board icon at ux=200.
+wire [239:0] label_level_seed={"LV", digit(level_digit), " ", level_name(frame_level), " SEED ", seed_letters};
 wire [31:0] label_time_left={left_text,"S"};
 wire [23:0] label_used={digit(frame_answer_count),"/8"};
 wire [63:0] label_streak={"STREAK ",digit(frame_streak)};
@@ -358,7 +362,7 @@ wire [175:0] label_missed_slots={"WRONG ",wrong_text};
 wire [63:0] label_lives={"LIVES  ",digit({2'b0,frame_lives})};
 wire [87:0] label_submitted={"ENTERED ",digit(frame_submitted_count),"/8"};
 wire [7:0] label_count=digit({2'b0,frame_countdown});
-wire [159:0] label_secondary_header=frame_state==`CM_MENU ? {frame_fixed ? "SEED FIXED  " : "SEED RANDOM ", frame_fixed ? digit(frame_seed_number) : 8'h20, " / ", seed_letters} : {{"LV ", digit(level_digit), " / SEED ",seed_letters},32'h20202020};
+wire [239:0] label_secondary_header=frame_state==`CM_MENU ? {frame_fixed ? "SEED FIXED  " : "SEED RANDOM ", frame_fixed ? digit(frame_seed_number) : 8'h20, " / ", seed_letters, {10{8'h20}}} : label_level_seed;
 wire [87:0] label_seed_mode=frame_fixed ? "MODE FIXED " : "MODE RANDOM";
 wire [63:0] label_footer_wins={"WINS ",win_letters};
 always @* begin
@@ -397,24 +401,38 @@ always @* begin
         else if (ux<256) begin live_char=label_device[15 -: 8]; live_x = ux[2:0] - 3'd2; end
         else if (ux<262) begin live_char=label_device[7 -: 8]; live_x = ux[2:0] - 3'd0; end
     end
-    if ((scene==MEMORY || scene==INPUT_SCREEN || scene==RECAP || scene==TIMEOUT_SCREEN || scene==COUNT_IN) && uy>=5 && uy<12 && ux>=16 && ux<112) begin
+    if ((scene==MEMORY || scene==INPUT_SCREEN || scene==RECAP || scene==TIMEOUT_SCREEN || scene==COUNT_IN) && uy>=5 && uy<12 && ux>=16 && ux<196) begin
         live_y = uy[2:0] - 3'd5; live_ink=12'hccd;
-        if (ux<22) begin live_char=label_level_seed[127 -: 8]; live_x = ux[2:0] - 3'd0; end
-        else if (ux<28) begin live_char=label_level_seed[119 -: 8]; live_x = ux[2:0] - 3'd6; end
-        else if (ux<34) begin live_char=label_level_seed[111 -: 8]; live_x = ux[2:0] - 3'd4; end
-        else if (ux<40) begin live_char=label_level_seed[103 -: 8]; live_x = ux[2:0] - 3'd2; end
-        else if (ux<46) begin live_char=label_level_seed[95 -: 8]; live_x = ux[2:0] - 3'd0; end
-        else if (ux<52) begin live_char=label_level_seed[87 -: 8]; live_x = ux[2:0] - 3'd6; end
-        else if (ux<58) begin live_char=label_level_seed[79 -: 8]; live_x = ux[2:0] - 3'd4; end
-        else if (ux<64) begin live_char=label_level_seed[71 -: 8]; live_x = ux[2:0] - 3'd2; end
-        else if (ux<70) begin live_char=label_level_seed[63 -: 8]; live_x = ux[2:0] - 3'd0; end
-        else if (ux<76) begin live_char=label_level_seed[55 -: 8]; live_x = ux[2:0] - 3'd6; end
-        else if (ux<82) begin live_char=label_level_seed[47 -: 8]; live_x = ux[2:0] - 3'd4; end
-        else if (ux<88) begin live_char=label_level_seed[39 -: 8]; live_x = ux[2:0] - 3'd2; end
-        else if (ux<94) begin live_char=label_level_seed[31 -: 8]; live_x = ux[2:0] - 3'd0; end
-        else if (ux<100) begin live_char=label_level_seed[23 -: 8]; live_x = ux[2:0] - 3'd6; end
-        else if (ux<106) begin live_char=label_level_seed[15 -: 8]; live_x = ux[2:0] - 3'd4; end
-        else if (ux<112) begin live_char=label_level_seed[7 -: 8]; live_x = ux[2:0] - 3'd2; end
+        if (ux<22) begin live_char=label_level_seed[239 -: 8]; live_x = ux[2:0] - 3'd0; end
+        else if (ux<28) begin live_char=label_level_seed[231 -: 8]; live_x = ux[2:0] - 3'd6; end
+        else if (ux<34) begin live_char=label_level_seed[223 -: 8]; live_x = ux[2:0] - 3'd4; end
+        else if (ux<40) begin live_char=label_level_seed[215 -: 8]; live_x = ux[2:0] - 3'd2; end
+        else if (ux<46) begin live_char=label_level_seed[207 -: 8]; live_x = ux[2:0] - 3'd0; end
+        else if (ux<52) begin live_char=label_level_seed[199 -: 8]; live_x = ux[2:0] - 3'd6; end
+        else if (ux<58) begin live_char=label_level_seed[191 -: 8]; live_x = ux[2:0] - 3'd4; end
+        else if (ux<64) begin live_char=label_level_seed[183 -: 8]; live_x = ux[2:0] - 3'd2; end
+        else if (ux<70) begin live_char=label_level_seed[175 -: 8]; live_x = ux[2:0] - 3'd0; end
+        else if (ux<76) begin live_char=label_level_seed[167 -: 8]; live_x = ux[2:0] - 3'd6; end
+        else if (ux<82) begin live_char=label_level_seed[159 -: 8]; live_x = ux[2:0] - 3'd4; end
+        else if (ux<88) begin live_char=label_level_seed[151 -: 8]; live_x = ux[2:0] - 3'd2; end
+        else if (ux<94) begin live_char=label_level_seed[143 -: 8]; live_x = ux[2:0] - 3'd0; end
+        else if (ux<100) begin live_char=label_level_seed[135 -: 8]; live_x = ux[2:0] - 3'd6; end
+        else if (ux<106) begin live_char=label_level_seed[127 -: 8]; live_x = ux[2:0] - 3'd4; end
+        else if (ux<112) begin live_char=label_level_seed[119 -: 8]; live_x = ux[2:0] - 3'd2; end
+        else if (ux<118) begin live_char=label_level_seed[111 -: 8]; live_x = ux[2:0] - 3'd0; end
+        else if (ux<124) begin live_char=label_level_seed[103 -: 8]; live_x = ux[2:0] - 3'd6; end
+        else if (ux<130) begin live_char=label_level_seed[95 -: 8]; live_x = ux[2:0] - 3'd4; end
+        else if (ux<136) begin live_char=label_level_seed[87 -: 8]; live_x = ux[2:0] - 3'd2; end
+        else if (ux<142) begin live_char=label_level_seed[79 -: 8]; live_x = ux[2:0] - 3'd0; end
+        else if (ux<148) begin live_char=label_level_seed[71 -: 8]; live_x = ux[2:0] - 3'd6; end
+        else if (ux<154) begin live_char=label_level_seed[63 -: 8]; live_x = ux[2:0] - 3'd4; end
+        else if (ux<160) begin live_char=label_level_seed[55 -: 8]; live_x = ux[2:0] - 3'd2; end
+        else if (ux<166) begin live_char=label_level_seed[47 -: 8]; live_x = ux[2:0] - 3'd0; end
+        else if (ux<172) begin live_char=label_level_seed[39 -: 8]; live_x = ux[2:0] - 3'd6; end
+        else if (ux<178) begin live_char=label_level_seed[31 -: 8]; live_x = ux[2:0] - 3'd4; end
+        else if (ux<184) begin live_char=label_level_seed[23 -: 8]; live_x = ux[2:0] - 3'd2; end
+        else if (ux<190) begin live_char=label_level_seed[15 -: 8]; live_x = ux[2:0] - 3'd0; end
+        else if (ux<196) begin live_char=label_level_seed[7 -: 8]; live_x = ux[2:0] - 3'd6; end
     end
     if ((scene==INPUT_SCREEN) && uy>=32 && uy<46 && ux>=255 && ux<303) begin
         live_y = uy[3:1] - 3'd0; live_ink=12'hded;
@@ -505,28 +523,38 @@ always @* begin
         live_y=(uy < 9'd108) ? 3'd0 : (uy < 9'd118) ? 3'd1 : (uy < 9'd128) ? 3'd2 : (uy < 9'd138) ? 3'd3 : (uy < 9'd148) ? 3'd4 : (uy < 9'd158) ? 3'd5 : 3'd6; live_ink=12'hedf;
         if (ux<195) begin live_char=label_count[7 -: 8]; live_x=(ux < 9'd145) ? 3'd0 : (ux < 9'd155) ? 3'd1 : (ux < 9'd165) ? 3'd2 : (ux < 9'd175) ? 3'd3 : (ux < 9'd185) ? 3'd4 : 3'd5; end
     end
-    if ((scene==SECONDARY) && uy>=5 && uy<12 && ux>=16 && ux<136) begin
+    if ((scene==SECONDARY) && uy>=5 && uy<12 && ux>=16 && ux<196) begin
         live_y = uy[2:0] - 3'd5; live_ink=12'hccd;
-        if (ux<22) begin live_char=label_secondary_header[159 -: 8]; live_x = ux[2:0] - 3'd0; end
-        else if (ux<28) begin live_char=label_secondary_header[151 -: 8]; live_x = ux[2:0] - 3'd6; end
-        else if (ux<34) begin live_char=label_secondary_header[143 -: 8]; live_x = ux[2:0] - 3'd4; end
-        else if (ux<40) begin live_char=label_secondary_header[135 -: 8]; live_x = ux[2:0] - 3'd2; end
-        else if (ux<46) begin live_char=label_secondary_header[127 -: 8]; live_x = ux[2:0] - 3'd0; end
-        else if (ux<52) begin live_char=label_secondary_header[119 -: 8]; live_x = ux[2:0] - 3'd6; end
-        else if (ux<58) begin live_char=label_secondary_header[111 -: 8]; live_x = ux[2:0] - 3'd4; end
-        else if (ux<64) begin live_char=label_secondary_header[103 -: 8]; live_x = ux[2:0] - 3'd2; end
-        else if (ux<70) begin live_char=label_secondary_header[95 -: 8]; live_x = ux[2:0] - 3'd0; end
-        else if (ux<76) begin live_char=label_secondary_header[87 -: 8]; live_x = ux[2:0] - 3'd6; end
-        else if (ux<82) begin live_char=label_secondary_header[79 -: 8]; live_x = ux[2:0] - 3'd4; end
-        else if (ux<88) begin live_char=label_secondary_header[71 -: 8]; live_x = ux[2:0] - 3'd2; end
-        else if (ux<94) begin live_char=label_secondary_header[63 -: 8]; live_x = ux[2:0] - 3'd0; end
-        else if (ux<100) begin live_char=label_secondary_header[55 -: 8]; live_x = ux[2:0] - 3'd6; end
-        else if (ux<106) begin live_char=label_secondary_header[47 -: 8]; live_x = ux[2:0] - 3'd4; end
-        else if (ux<112) begin live_char=label_secondary_header[39 -: 8]; live_x = ux[2:0] - 3'd2; end
-        else if (ux<118) begin live_char=label_secondary_header[31 -: 8]; live_x = ux[2:0] - 3'd0; end
-        else if (ux<124) begin live_char=label_secondary_header[23 -: 8]; live_x = ux[2:0] - 3'd6; end
-        else if (ux<130) begin live_char=label_secondary_header[15 -: 8]; live_x = ux[2:0] - 3'd4; end
-        else if (ux<136) begin live_char=label_secondary_header[7 -: 8]; live_x = ux[2:0] - 3'd2; end
+        if (ux<22) begin live_char=label_secondary_header[239 -: 8]; live_x = ux[2:0] - 3'd0; end
+        else if (ux<28) begin live_char=label_secondary_header[231 -: 8]; live_x = ux[2:0] - 3'd6; end
+        else if (ux<34) begin live_char=label_secondary_header[223 -: 8]; live_x = ux[2:0] - 3'd4; end
+        else if (ux<40) begin live_char=label_secondary_header[215 -: 8]; live_x = ux[2:0] - 3'd2; end
+        else if (ux<46) begin live_char=label_secondary_header[207 -: 8]; live_x = ux[2:0] - 3'd0; end
+        else if (ux<52) begin live_char=label_secondary_header[199 -: 8]; live_x = ux[2:0] - 3'd6; end
+        else if (ux<58) begin live_char=label_secondary_header[191 -: 8]; live_x = ux[2:0] - 3'd4; end
+        else if (ux<64) begin live_char=label_secondary_header[183 -: 8]; live_x = ux[2:0] - 3'd2; end
+        else if (ux<70) begin live_char=label_secondary_header[175 -: 8]; live_x = ux[2:0] - 3'd0; end
+        else if (ux<76) begin live_char=label_secondary_header[167 -: 8]; live_x = ux[2:0] - 3'd6; end
+        else if (ux<82) begin live_char=label_secondary_header[159 -: 8]; live_x = ux[2:0] - 3'd4; end
+        else if (ux<88) begin live_char=label_secondary_header[151 -: 8]; live_x = ux[2:0] - 3'd2; end
+        else if (ux<94) begin live_char=label_secondary_header[143 -: 8]; live_x = ux[2:0] - 3'd0; end
+        else if (ux<100) begin live_char=label_secondary_header[135 -: 8]; live_x = ux[2:0] - 3'd6; end
+        else if (ux<106) begin live_char=label_secondary_header[127 -: 8]; live_x = ux[2:0] - 3'd4; end
+        else if (ux<112) begin live_char=label_secondary_header[119 -: 8]; live_x = ux[2:0] - 3'd2; end
+        else if (ux<118) begin live_char=label_secondary_header[111 -: 8]; live_x = ux[2:0] - 3'd0; end
+        else if (ux<124) begin live_char=label_secondary_header[103 -: 8]; live_x = ux[2:0] - 3'd6; end
+        else if (ux<130) begin live_char=label_secondary_header[95 -: 8]; live_x = ux[2:0] - 3'd4; end
+        else if (ux<136) begin live_char=label_secondary_header[87 -: 8]; live_x = ux[2:0] - 3'd2; end
+        else if (ux<142) begin live_char=label_secondary_header[79 -: 8]; live_x = ux[2:0] - 3'd0; end
+        else if (ux<148) begin live_char=label_secondary_header[71 -: 8]; live_x = ux[2:0] - 3'd6; end
+        else if (ux<154) begin live_char=label_secondary_header[63 -: 8]; live_x = ux[2:0] - 3'd4; end
+        else if (ux<160) begin live_char=label_secondary_header[55 -: 8]; live_x = ux[2:0] - 3'd2; end
+        else if (ux<166) begin live_char=label_secondary_header[47 -: 8]; live_x = ux[2:0] - 3'd0; end
+        else if (ux<172) begin live_char=label_secondary_header[39 -: 8]; live_x = ux[2:0] - 3'd6; end
+        else if (ux<178) begin live_char=label_secondary_header[31 -: 8]; live_x = ux[2:0] - 3'd4; end
+        else if (ux<184) begin live_char=label_secondary_header[23 -: 8]; live_x = ux[2:0] - 3'd2; end
+        else if (ux<190) begin live_char=label_secondary_header[15 -: 8]; live_x = ux[2:0] - 3'd0; end
+        else if (ux<196) begin live_char=label_secondary_header[7 -: 8]; live_x = ux[2:0] - 3'd6; end
     end
     if ((scene==SECONDARY) && uy>=232 && uy<239 && ux>=8 && ux<74) begin
         live_y = uy[2:0] - 3'd0; live_ink=12'hbbc;

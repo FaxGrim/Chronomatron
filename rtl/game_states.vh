@@ -4,7 +4,7 @@
 `define CM_PREPARE     4'd1
 `define CM_COUNTDOWN   4'd2
 `define CM_SHOW        4'd3
-`define CM_GAP         4'd4
+// Encoding 4 is retired (continuous color presentation).
 `define CM_ARM_INPUT   4'd5
 `define CM_INPUT       4'd6
 `define CM_CHECK       4'd7

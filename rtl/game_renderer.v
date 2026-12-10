@@ -22,7 +22,7 @@ module game_renderer (
     input wire [3:0] submitted_count,
     input wire [3:0] streak,
     input wire [3:0] best_streak,
-    input wire [16:0] best_time_ms,
+    input wire [16:0] best_time_ms, last_time_ms,
     input wire [7:0] failed_mask,
     input wire timed_out,
     input wire [16:0] input_elapsed_ms, input_left_ms,
@@ -86,7 +86,7 @@ module game_renderer (
     reg frame_fixed, frame_timeout;
     reg [7:0] frame_failed_mask;
     reg [23:0] frame_submitted_answer;
-    reg [16:0] frame_elapsed_ms, frame_left_ms, frame_best_time_ms;
+    reg [16:0] frame_elapsed_ms, frame_left_ms, frame_best_time_ms, frame_last_time_ms;
     reg [5:0] frame_anim;
     reg [2:0] frame_level, frame_color, frame_show_index;
     reg [1:0] frame_countdown;
@@ -108,9 +108,12 @@ module game_renderer (
                                   {3'b0, title_logo_x};
     wire [9:0] title_marker_x = 10'd96 + {frame_anim, 3'b0};
     reg [12:0] title_logo_q1, title_logo_q2;
+    reg title_logo_en_q1, title_logo_en_q2;
     always @(posedge clk) begin
         title_logo_q1 <= title_logo_mem[title_logo_area ? title_logo_addr : 12'd0];
         title_logo_q2 <= title_logo_q1;
+        title_logo_en_q1 <= title_logo_area;
+        title_logo_en_q2 <= title_logo_en_q1;
     end
 
     always @(posedge clk) begin
@@ -128,6 +131,7 @@ module game_renderer (
             frame_elapsed_ms <= 17'd0;
             frame_left_ms <= 17'd0;
             frame_best_time_ms <= 17'h1ffff;
+            frame_last_time_ms <= 17'h1ffff;
             frame_anim <= 6'd0;
             frame_level <= 3'd0;
             frame_countdown <= 2'd0;
@@ -157,6 +161,7 @@ module game_renderer (
             frame_elapsed_ms <= input_elapsed_ms;
             frame_left_ms <= input_left_ms;
             frame_best_time_ms <= best_time_ms;
+            frame_last_time_ms <= last_time_ms;
             frame_anim <= frame_anim + 6'd1;
             frame_level <= level;
             frame_countdown <= countdown;
@@ -331,7 +336,7 @@ module game_renderer (
     endfunction
 
     // Pipelined millisecond-to-ASCII converters (zero combinational dividers).
-    wire [23:0] left_text, elapsed_text, best_text;
+    wire [23:0] left_text, elapsed_text, best_text, last_text;
     chronomatron_ms_text #(.ROUND_UP(1)) left_converter (
         .clk(clk), .reset(reset), .ms(frame_left_ms), .ascii(left_text)
     );
@@ -342,30 +347,38 @@ module game_renderer (
         .clk(clk), .reset(reset), .ms(frame_best_time_ms), .ascii(best_text)
     );
 
+    chronomatron_ms_text #(.ROUND_UP(0)) last_converter (
+        .clk(clk), .reset(reset), .ms(frame_last_time_ms), .ascii(last_text)
+    );
+
     // Pipelined timer bar width (0..256 px) scaled to each level's descending limit.
     // K = round(256 * 32768 / limit_ms) for 120s,105s,90s,75s,60s,45s,30s,15s.
     reg [9:0] level_k;
+    reg [16:0] bar_limit_ms;
     always @* begin
         case (frame_level)
-            3'd0: level_k = 10'd70;
-            3'd1: level_k = 10'd80;
-            3'd2: level_k = 10'd93;
-            3'd3: level_k = 10'd112;
-            3'd4: level_k = 10'd140;
-            3'd5: level_k = 10'd186;
-            3'd6: level_k = 10'd280;
-            default: level_k = 10'd559;
+            3'd0: begin level_k = 10'd70; bar_limit_ms = 17'd120000; end
+            3'd1: begin level_k = 10'd80; bar_limit_ms = 17'd105000; end
+            3'd2: begin level_k = 10'd93; bar_limit_ms = 17'd90000; end
+            3'd3: begin level_k = 10'd112; bar_limit_ms = 17'd75000; end
+            3'd4: begin level_k = 10'd140; bar_limit_ms = 17'd60000; end
+            3'd5: begin level_k = 10'd186; bar_limit_ms = 17'd45000; end
+            3'd6: begin level_k = 10'd280; bar_limit_ms = 17'd30000; end
+            default: begin level_k = 10'd559; bar_limit_ms = 17'd15000; end
         endcase
     end
     reg [26:0] bar_prod;
+    reg bar_full;
     reg [8:0] timer_bar_w;
     always @(posedge clk) begin
         if (reset) begin
             bar_prod <= 27'd0;
+            bar_full <= 1'b0;
             timer_bar_w <= 9'd0;
         end else begin
             bar_prod <= frame_left_ms * level_k;
-            timer_bar_w <= (bar_prod[26:15] > 12'd256) ? 9'd256 : bar_prod[23:15];
+            bar_full <= frame_left_ms >= bar_limit_ms;
+            timer_bar_w <= (bar_full || bar_prod[26:15] >= 12'd256) ? 9'd256 : bar_prod[23:15];
         end
     end
 
@@ -428,10 +441,15 @@ module game_renderer (
     wire [2:0] mini_tile = x[7:5] - 3'd2;
     wire [2:0] mini_sub_color = frame_submitted_answer[mini_tile*3 +: 3];
 
+    // Device notifications are useful in the menu and input phase, but should
+    // never distract from the countdown or the eight-color memorization view.
+    wire toast_visible = !frame_title_active && toast_frames != 7'd0 &&
+        (frame_state == `CM_INPUT || (frame_state == `CM_MENU && frame_menu_view == 2'd0));
+    wire egg_frame = !frame_title_active && frame_state == `CM_MENU && frame_menu_view == 2'd3;
     wire [11:0] stage_art;
     chronomatron_stage_art artwork (
         .clk(clk), .x(x), .y(y), .state(frame_state), .menu_view(frame_menu_view),
-        .beat(beat), .color_id(frame_color), .rgb(stage_art)
+        .beat(beat), .color_id(egg_frame ? frame_anim[5:3] : frame_color), .rgb(stage_art)
     );
 
     // Stage 1: Determine pixel base, foreground sprite override, text row, slot, and glyph coords.
@@ -774,7 +792,7 @@ module game_renderer (
                     end
                 end
             end
-        end else if (frame_state == `CM_SHOW || frame_state == `CM_GAP) begin
+        end else if (frame_state == `CM_SHOW) begin
             // =================================================================
             // The artwork ROM supplies the spherical, colour-lit mirror and skyline.
             // Big "REMEMBER!" Header at top-center (x=176..464, y=18..46, 4x scale = 32px/char)
@@ -1265,7 +1283,7 @@ module game_renderer (
 
         // =====================================================================
         // Shared dark status strip keeps values legible against the skyline.
-        if (frame_state != `CM_MENU && frame_state != `CM_SHOW && frame_state != `CM_GAP &&
+        if (frame_state != `CM_MENU && frame_state != `CM_SHOW &&
             frame_state != `CM_WRONG && x >= 12 && x < 288 && y >= 8 && y < 49)
             base = PANEL_BG;
 
@@ -1305,7 +1323,7 @@ module game_renderer (
         end
 
         // Small Non-Blocking Switch Toast Banner (x=248..392, y=46..68, ~2s on switch)
-        if (!frame_title_active && toast_frames != 7'd0 &&
+        if (toast_visible &&
             x >= 10'd248 && x < 10'd392 && y >= 10'd46 && y < 10'd68) begin
             row = ROW_NONE;
             if (x < 10'd250 || x >= 10'd390 || y < 10'd48 || y >= 10'd66)
@@ -1328,6 +1346,12 @@ module game_renderer (
                 ink = TEXT_WHITE;
             end
         end
+        // Hidden view: only the existing mirror-ball artwork, no HUD or answer text.
+        if (egg_frame) begin
+            row = ROW_NONE;
+            base = ART_PIXEL;
+            fg_en = 1'b0;
+        end
     end
 
     always @(posedge clk) begin
@@ -1348,13 +1372,13 @@ module game_renderer (
     reg [383:0] top_l_next, top_l2_next, dlg1_next, dlg2_next;
     reg [287:0] center_hdr_next, center_sub_next, panel_hdr_next, stats_next;
     reg [287:0] title_big_next, action_btn_next, sb0_next, sb1_next, sb2_next, sb3_next;
-    reg [95:0]  badge_next, toast_next, show_hdr_next;
+    reg [95:0]  badge_next, show_hdr_next;
     reg [127:0] menu0_next, menu1_next, menu2_next;
 
     reg [383:0] top_l_line, top_l2_line, dlg1_line, dlg2_line;
     reg [287:0] center_hdr_line, center_sub_line, panel_hdr_line, stats_line;
     reg [287:0] title_big_line, action_btn_line, sb0_line, sb1_line, sb2_line, sb3_line;
-    reg [95:0]  badge_line, toast_line, show_hdr_line;
+    reg [95:0]  badge_line, show_hdr_line;
     reg [127:0] menu0_line, menu1_line, menu2_line;
 
     always @* begin
@@ -1371,7 +1395,7 @@ module game_renderer (
                 top_l_next = {"SEED MODE: RANDOM  LOCKED AT START", {14{8'h20}}};
             end
             top_l2_next = {48{8'h20}};
-        end else if (frame_state == `CM_SHOW || frame_state == `CM_GAP) begin
+        end else if (frame_state == `CM_SHOW) begin
             top_l_next  = {"LV ", digit(level_digit), "  COLOR ", digit(shown), "/8", {33{8'h20}}};
             top_l2_next = {"SEED ", hex_digit(frame_seed[15:12]), hex_digit(frame_seed[11:8]),
                            hex_digit(frame_seed[7:4]), hex_digit(frame_seed[3:0]), {39{8'h20}}};
@@ -1389,7 +1413,6 @@ module game_renderer (
 
         // Input badge & toast
         badge_next = frame_keyboard ? "KEYBOARD ON " : "BOARD ON    ";
-        toast_next = frame_keyboard ? "KEYBOARD ON " : "BOARD ON    ";
         show_hdr_next = "REMEMBER!   ";
 
         // Menu items
@@ -1452,8 +1475,8 @@ module game_renderer (
                 {"WRONG: ", wrong_text, "LIVES:", digit({2'b00, frame_lives}), {6{8'h20}}};
         else if (frame_state == `CM_LEVEL_CLEAR || frame_state == `CM_COMPLETE)
             panel_hdr_next = (frame_best_time_ms == 17'h1ffff) ?
-                {"HIGHEST TIME --- ", {19{8'h20}}} :
-                {"HIGHEST TIME ", best_text, "S", {19{8'h20}}};
+                {"BEST TIME ---    ", {19{8'h20}}} :
+                {"BEST TIME    ", best_text, "S", {19{8'h20}}};
         else if (frame_state == `CM_GAME_OVER)
             panel_hdr_next = frame_timeout ?
                 {"TIME OUT  ENTERED ", digit(frame_submitted_count), "/8", {15{8'h20}}} :
@@ -1475,7 +1498,7 @@ module game_renderer (
                 dlg1_next = {"DJ PRISM: WATCH. MATCH. REPEAT.", {17{8'h20}}};
                 dlg2_next = {"BTND/ENTER:OK   BTNC/ARROWS:MOVE   SW15:MODE", {4{8'h20}}};
             end
-        end else if (frame_state == `CM_SHOW || frame_state == `CM_GAP) begin
+        end else if (frame_state == `CM_SHOW) begin
             dlg1_next = {48{8'h20}};
             dlg2_next = {"REMEMBER THE COLOR ORDER!", {23{8'h20}}};
         end else if (frame_state == `CM_WRONG) begin
@@ -1506,7 +1529,8 @@ module game_renderer (
         sb2_next = (frame_best_time_ms == 17'h1ffff) ?
                    {"---", {33{8'h20}}} :
                    {best_text, "S", {32{8'h20}}};
-        sb3_next = {elapsed_text, "S", {32{8'h20}}};
+        sb3_next = (frame_last_time_ms == 17'h1ffff) ?
+                   {"---", {33{8'h20}}} : {last_text, "S", {32{8'h20}}};
 
         // Bottom gameplay stats bar / GAME OVER lives tag
         if (frame_state == `CM_GAME_OVER)
@@ -1521,7 +1545,6 @@ module game_renderer (
         top_l_line <= top_l_next;
         top_l2_line <= top_l2_next;
         badge_line <= badge_next;
-        toast_line <= toast_next;
         show_hdr_line <= show_hdr_next;
         menu0_line <= menu0_next;
         menu1_line <= menu1_next;
@@ -1565,7 +1588,7 @@ module game_renderer (
             ROW_TOP_L:      character = (s1_slot < 6'd48) ? top_l_line[383 - {s1_slot, 3'b000} -: 8] : 8'h00;
             ROW_TOP_L2:     character = (s1_slot < 6'd48) ? top_l2_line[383 - {s1_slot, 3'b000} -: 8] : 8'h00;
             ROW_BADGE:      character = (s1_slot < 6'd12) ? badge_line[95 - {s1_slot[3:0], 3'b000} -: 8] : 8'h00;
-            ROW_TOAST:      character = (s1_slot < 6'd12) ? toast_line[95 - {s1_slot[3:0], 3'b000} -: 8] : 8'h00;
+            ROW_TOAST:      character = (s1_slot < 6'd12) ? badge_line[95 - {s1_slot[3:0], 3'b000} -: 8] : 8'h00;
             ROW_SHOW_HDR:   character = (s1_slot < 6'd12) ? show_hdr_line[95 - {s1_slot[3:0], 3'b000} -: 8] : 8'h00;
             ROW_TITLE_BIG:  character = (s1_slot < 6'd36) ? title_big_line[287 - {s1_slot, 3'b000} -: 8] : 8'h00;
             ROW_MENU_SUB:   character = (s1_slot < 6'd20) ?
@@ -1640,7 +1663,7 @@ module game_renderer (
     font5x7 font (.character(s2_character), .column(s2_x), .row(s2_y), .pixel(glyph_on));
     `include "prism_ui.vh"
     always @(posedge clk)
-        rgb <= title_logo_q2[12] ? title_logo_q2[11:0] :
+        rgb <= egg_frame ? s2_base : (title_logo_en_q2 && title_logo_q2[12]) ? title_logo_q2[11:0] :
                design2 ? (design_glyph ? ink2 : board_area2 ? (board_bit2 ? 12'hca9 : 12'h223) : design_color) :
                s2_fg_en ? s2_fg_col : glyph_on ? s2_ink : s2_base;
 endmodule
@@ -1701,7 +1724,8 @@ module chronomatron_stage_art (
     output wire [11:0] rgb
 );
     wire menu = state == `CM_MENU && menu_view == 0;
-    wire showcase = state == `CM_SHOW || state == `CM_GAP;
+    wire secret = state == `CM_MENU && menu_view == 2'd3;
+    wire showcase = state == `CM_SHOW || secret;
     wire result = state == `CM_LEVEL_CLEAR || state == `CM_GAME_OVER || state == `CM_COMPLETE;
     wire playing = state == `CM_INPUT || state == `CM_CHECK || state == `CM_RETRY_INPUT;
     wire [9:0] hero_x = menu ? x - 16 : result ? x - 386 : x - 8;
@@ -1709,7 +1733,7 @@ module chronomatron_stage_art (
     wire hero_on = (menu || playing) && hero_x < (playing ? 128 : 256) && hero_y < (playing ? 128 : 224);
     wire [1:0] hero_bank = playing ? 3 : state == `CM_GAME_OVER ? 2 : result ? 1 : 0;
     wire [9:0] orb_x = showcase ? x - 192 : menu ? x - 188 : x - 288;
-    wire [9:0] orb_y = showcase ? y - 94 : menu ? y - 54 : y - 13;
+    wire [9:0] orb_y = secret ? y - 112 : showcase ? y - 94 : menu ? y - 54 : y - 13;
     wire orb_on = (showcase || menu || playing) && orb_x < (showcase ? 256 : 64) && orb_y < (showcase ? 256 : 64);
     wire crowd_on = y >= 239 && y < 287;
     wire word_on = menu && x >= 304 && x < 592 && y >= 88 && y < 128;
@@ -1717,7 +1741,7 @@ module chronomatron_stage_art (
     wire gantry = showcase && x >= 146 && x < 494 && y >= 66 && y < 82 && (y < 69 || y > 78 || (x & 15) == ((y - 66) & 15) || (15 - (x & 15)) == ((y - 66) & 15));
     wire hud_zone = showcase && (y < 59 || y >= 390);
     wire light_beam = showcase && y >= 83 && y < 334 && (((x + (y >> 1)) >= 173 && (x + (y >> 1)) < 179 + (y >> 4)) || (x >= 460 + (y >> 1) && x < 466 + (y >> 1) + (y >> 4)));
-    wire [3:0] asset_color = state == `CM_SHOW ? color_id : 8;
+    wire [3:0] asset_color = (state == `CM_SHOW || secret) ? {1'b0,color_id} : 4'd8;
     wire [16:0] city_addr = (x < 640 && y < 480) ? ((y >> 1)) * 320 + ((x >> 1)) : 0;
     wire [4:0] city_ink;
     prism_city_rom city_rom(clk, city_addr, city_ink);
@@ -1741,7 +1765,7 @@ module chronomatron_stage_art (
     reg gantry_q;
     reg hud_zone_q;
     reg light_beam_q;
-    reg showcase_q;
+    reg showcase_q, secret_q;
     reg result_q;
     reg [3:0] asset_color_q;
     always @(posedge clk) begin
@@ -1754,6 +1778,7 @@ module chronomatron_stage_art (
         hud_zone_q <= hud_zone;
         light_beam_q <= light_beam;
         showcase_q <= showcase;
+        secret_q <= secret;
         result_q <= result;
         asset_color_q <= asset_color;
     end
@@ -2034,7 +2059,8 @@ module chronomatron_stage_art (
     endfunction
 
     wire [4:0] environment_ink = crowd_on_q && cast_ink != 0 ? cast_ink : city_ink;
-    assign rgb = word_on_q ? (wordmark_ink != 0 ? stage_palette(wordmark_ink) :
+    assign rgb = secret_q ? (orb_on_q && globe_ink != 0 ? mirror_palette({asset_color_q, globe_ink}) : 12'h001) :
+                 word_on_q ? (wordmark_ink != 0 ? stage_palette(wordmark_ink) :
                  12'h223) :
                  hero_on_q && prism_ink != 0 ? metal_palette(prism_ink) :
                  orb_on_q && globe_ink != 0 ? mirror_palette({asset_color_q, globe_ink}) :

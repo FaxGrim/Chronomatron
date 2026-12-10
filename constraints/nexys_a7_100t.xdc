@@ -2,10 +2,11 @@
 # SW8 and SW9 are wired to the 1.8 V bank.
 set_property -dict {PACKAGE_PIN E3 IOSTANDARD LVCMOS33} [get_ports {CLK100MHZ}]
 create_clock -name sys_clk -period 10.000 [get_ports CLK100MHZ]
-create_generated_clock -name vga_pixel_clk -source [get_ports CLK100MHZ] -divide_by 4 [get_pins pixel_div4_reg/Q]
+create_generated_clock -name vga_pixel_clk -source [get_ports CLK100MHZ] -divide_by 4 [get_pins pixel_clock_buffer/O]
 set_property -dict {PACKAGE_PIN C12 IOSTANDARD LVCMOS33} [get_ports {CPU_RESETN}]
 set_property -dict {PACKAGE_PIN P18 IOSTANDARD LVCMOS33} [get_ports {BTND}]
 set_property -dict {PACKAGE_PIN N17 IOSTANDARD LVCMOS33} [get_ports {BTNC}]
+set_property -dict {PACKAGE_PIN M18 IOSTANDARD LVCMOS33} [get_ports {BTNU}]
 
 set_property -dict {PACKAGE_PIN J15 IOSTANDARD LVCMOS33} [get_ports {SW[0]}]
 set_property -dict {PACKAGE_PIN L16 IOSTANDARD LVCMOS33} [get_ports {SW[1]}]
@@ -78,7 +79,7 @@ set_property -dict {PACKAGE_PIN B2 IOSTANDARD LVCMOS33} [get_ports {PS2_DATA}]
 set_property PULLUP true [get_ports {PS2_CLK PS2_DATA}]
 
 # These asynchronous inputs enter through dedicated synchronizers.
-set_false_path -from [get_ports {SW[*] BTND BTNC CPU_RESETN PS2_CLK PS2_DATA}]
+set_false_path -from [get_ports {SW[*] BTND BTNC BTNU CPU_RESETN PS2_CLK PS2_DATA}]
 
 # FPGA -> FT2232 USB-UART bridge -> PC COM port (9600/115200 8N1; configured 115200).
 set_property -dict {PACKAGE_PIN D4 IOSTANDARD LVCMOS33} [get_ports {UART_RXD_OUT}]

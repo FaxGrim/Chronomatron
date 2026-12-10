@@ -1,3 +1,4 @@
+# Historical installer for the 9 Dec 2026 upgrade ZIP only. Do not use for the final release.
 # Apply this packaged upgrade to an existing clean Git clone on Windows.
 # The script creates a separate local branch; it does NOT push to GitHub.
 # Example: powershell -ExecutionPolicy Bypass -File scripts\apply_to_repo.ps1 -RepoPath D:\GitHub\Chronomatron
