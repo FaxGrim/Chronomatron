@@ -505,7 +505,7 @@ module game_renderer (
                 base = COOL;
 
             if (x >= 10'd96 && x < 10'd608 && y >= 10'd210 && y < 10'd212)
-                base = LINE;
+                base = EDGE;
             if (x >= 10'd96 && x < 10'd608 && y >= 10'd206 && y < 10'd216 &&
                 x[4:0] == 5'd0)
                 base = EDGE_LIGHT;
