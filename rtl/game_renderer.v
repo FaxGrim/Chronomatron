@@ -1651,6 +1651,7 @@ module chronomatron_stage_art (
     reg hud_zone_q;
     reg light_beam_q;
     reg showcase_q;
+    reg result_q;
     reg [3:0] asset_color_q;
     always @(posedge clk) begin
         hero_on_q <= hero_on;
@@ -1662,6 +1663,7 @@ module chronomatron_stage_art (
         hud_zone_q <= hud_zone;
         light_beam_q <= light_beam;
         showcase_q <= showcase;
+        result_q <= result;
         asset_color_q <= asset_color;
     end
     function [11:0] stage_palette;
@@ -1949,7 +1951,7 @@ module chronomatron_stage_art (
                  gantry_q ? 12'h568 :
                  suspension_q ? 12'h89a :
                  light_beam_q ? 12'h325 :
-                 showcase_q ? haze_palette(environment_ink) :
+                 (showcase_q || result_q) ? haze_palette(environment_ink) :
                  stage_palette(environment_ink);
 endmodule
 
