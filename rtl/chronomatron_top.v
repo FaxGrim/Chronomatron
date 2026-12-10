@@ -60,7 +60,8 @@ module chronomatron_top #(
     wire [2:0] switch_seed_index = stable[10:8];
 
     wire [7:0] ps2_byte, key_colors;
-    wire ps2_valid, key_seed_valid, key_start, key_restart, key_menu_up, key_menu_down, keyboard_seen;
+    wire ps2_valid, key_seed_valid, key_start, key_restart, key_menu_up, key_menu_down;
+    wire key_activity, keyboard_seen;
     wire [2:0] key_seed_index;
     ps2_receiver serial_input (
         .clk(clk), .reset(reset), .ps2_clk(PS2_CLK), .ps2_data(PS2_DATA),
@@ -71,10 +72,19 @@ module chronomatron_top #(
         .byte_valid(ps2_valid), .color_press(key_colors), .seed_valid(key_seed_valid),
         .seed_value(key_seed_index), .start_press(key_start),
         .restart_press(key_restart), .menu_up(key_menu_up), .menu_down(key_menu_down),
+        .key_activity(key_activity),
         .keyboard_seen(keyboard_seen)
     );
     wire start = rising[16] || key_start;
     wire restart = rising[17] || key_restart;
+    // Consume the first input to reveal CM_MENU; it must not also start a run.
+    reg title_active = 1'b1;
+    always @(posedge clk) begin
+        if (reset)
+            title_active <= 1'b1;
+        else if (title_active && (key_activity || rising[16] || rising[17]))
+            title_active <= 1'b0;
+    end
 
     // Live active input source for the VGA badge & small switch toast.
     // LED[15] still tracks latched keyboard_seen for hardware/testbench compatibility.
@@ -96,6 +106,9 @@ module chronomatron_top #(
         if (reset || state != `CM_MENU) begin
             menu_cursor <= 2'd0;
             menu_view <= 2'd0;
+        end else if (title_active) begin
+            menu_cursor <= 2'd0;
+            menu_view <= 2'd0;
         end else if (menu_view != 2'd0) begin
             if (start || restart || key_menu_up || key_menu_down) begin
                 menu_view <= 2'd0;
@@ -112,8 +125,9 @@ module chronomatron_top #(
                 menu_view <= 2'd2;
         end
     end
-    wire fsm_start = (state == `CM_MENU) ? (start && menu_view == 2'd0 && menu_cursor == 2'd0) : start;
-    wire fsm_restart = (state == `CM_MENU) ? 1'b0 : restart;
+    wire fsm_start = !title_active &&
+        ((state == `CM_MENU) ? (start && menu_view == 2'd0 && menu_cursor == 2'd0) : start);
+    wire fsm_restart = !title_active && (state == `CM_MENU ? 1'b0 : restart);
     reg [2:0] previous_switch_seed, keyboard_seed_index;
     reg [2:0] active_fixed_index;
     reg keyboard_seed_selected;
@@ -133,7 +147,7 @@ module chronomatron_top #(
                 active_fixed_index <= key_seed_valid ? key_seed_index : menu_fixed_index;
             if (state != `CM_MENU || fsm_restart)
                 keyboard_seed_selected <= 0;
-            else if (key_seed_valid) begin
+            else if (key_seed_valid && !title_active) begin
                 keyboard_seed_index <= key_seed_index;
                 keyboard_seed_selected <= 1;
             end else if (previous_switch_seed != switch_seed_index)
@@ -266,7 +280,7 @@ module chronomatron_top #(
         .active_video(active_video), .hsync(hsync), .vsync(vsync), .frame_end(frame_end)
     );
     game_renderer video (
-        .clk(pixel_clk), .reset(reset), .frame_end(frame_end), .x(x), .y(y),
+        .clk(pixel_clk), .reset(reset), .frame_end(frame_end), .title_active(title_active), .x(x), .y(y),
         .state(state), .menu_cursor(menu_cursor), .menu_view(menu_view),
         .seed(display_seed), .seed_number(display_seed_number),
         .fixed_mode(display_fixed_mode),

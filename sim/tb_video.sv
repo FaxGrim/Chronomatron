@@ -17,6 +17,7 @@ module tb_video;
 
     reg [9:0] render_x = 0, render_y = 0;
     reg render_capture = 0;
+    reg title_mode = 0;
     reg [3:0] state = `CM_MENU;
     reg [1:0] menu_cursor = 2'd0, menu_view = 2'd0;
     reg [15:0] seed_in = 16'hA42F;
@@ -37,7 +38,8 @@ module tb_video;
     wire [11:0] rgb;
 
     game_renderer renderer (
-        .clk(clk), .reset(reset), .frame_end(render_capture), .x(render_x), .y(render_y),
+        .clk(clk), .reset(reset), .frame_end(render_capture), .title_active(title_mode),
+        .x(render_x), .y(render_y),
         .state(state), .menu_cursor(menu_cursor), .menu_view(menu_view),
         .seed(seed_in), .seed_number(seed_num_in), .fixed_mode(fixed_in),
         .level(level_in), .countdown(countdown_in),
@@ -172,6 +174,22 @@ module tb_video;
                        i, sample_x, sample_y, expected_rgb, rgb);
         end
 
+        title_mode = 1;
+        state = `CM_MENU;
+        menu_view = 2'd0;
+        menu_cursor = 2'd0;
+        @(negedge clk); render_capture = 1;
+        @(negedge clk); render_capture = 0;
+        repeat (14) @(negedge clk);
+        render_x = 10'd49; render_y = 10'd73;
+        repeat (4) @(negedge clk);
+        if (rgb !== 12'hfdf)
+            $fatal(1, "Attached Chronomatron logo pixel did not render");
+        render_x = 10'd316; render_y = 10'd172;
+        repeat (4) @(negedge clk);
+        if (rgb !== 12'h001)
+            $fatal(1, "Title background was not active");
+
         // 4. Seven-segment digit scan verification
         for (i = 1; i <= 8; i = i + 1) begin
             scan_tick = 1; @(negedge clk);
@@ -182,7 +200,7 @@ module tb_video;
         end
 
         wait (output_test_done);
-        $display("PASS: full VGA frame, Prism Silver, 25 MHz pin timing, recap, menu, toast and seven-segment outputs");
+        $display("PASS: full VGA frame, title/logo, Prism Silver, 25 MHz pin timing, recap, menu, toast and seven-segment outputs");
         $finish;
     end
 endmodule
@@ -243,8 +261,8 @@ module vga_output_regression(input wire clk, input wire reset, output reg done =
                     $fatal(1,"VGA pin sync is misaligned at (%0d,%0d)",x,y);
                 if ((x>=640 || y>=480) && {red,green,blue} !== 12'h000)
                     $fatal(1,"RGB active during blanking at (%0d,%0d)",x,y);
-                if (y==172 && x==316 && {red,green,blue} !== 12'hb98)
-                    $fatal(1,"Menu focus pixel is misaligned");
+                if (y==172 && x==316 && {red,green,blue} !== 12'h001)
+                    $fatal(1,"Title-screen background pixel is misaligned");
                 if (x==799) begin
                     x=0;
                     if (y==524) done<=1;
