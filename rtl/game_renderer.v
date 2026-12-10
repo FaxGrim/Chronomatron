@@ -471,7 +471,27 @@ module game_renderer (
         // SCREEN DISPATCH BY GAME STATE
         // =====================================================================
         if (frame_title_active) begin
-            base = BG_NIGHT;
+            // Layered midnight-blue sky with a prism glow and sparse animated stars.
+            if (y < 10'd194) base = 12'h113;
+            else if (y < 10'd386) base = 12'h212;
+            else base = 12'h112;
+
+            if (x[4:0] == 5'd0 && y[3:0] == 4'd0 &&
+                (x[7:5] ^ y[6:4] ^ frame_anim[5:3]) == 3'd0)
+                base = 12'h89c;
+
+            if (y >= 10'd68 && y < 10'd148) begin
+                if ((y < 10'd84 || y >= 10'd132) && x >= 10'd200 && x < 10'd440)
+                    base = 12'h324;
+                else if ((y < 10'd100 || y >= 10'd116) && x >= 10'd144 && x < 10'd496) begin
+                    base = 12'h324;
+                    if (x >= 10'd200 && x < 10'd440) base = 12'h435;
+                end else if (x >= 10'd112 && x < 10'd528) begin
+                    base = 12'h324;
+                    if (x >= 10'd160 && x < 10'd480) base = 12'h435;
+                    if (x >= 10'd224 && x < 10'd416) base = 12'h546;
+                end
+            end
 
             if (x >= 10'd72 && x < 10'd568 &&
                 ((y >= 10'd44 && y < 10'd48) || (y >= 10'd156 && y < 10'd160)))
