@@ -2,6 +2,7 @@
 # SW8 and SW9 are wired to the 1.8 V bank.
 set_property -dict {PACKAGE_PIN E3 IOSTANDARD LVCMOS33} [get_ports {CLK100MHZ}]
 create_clock -name sys_clk -period 10.000 [get_ports CLK100MHZ]
+create_generated_clock -name vga_pixel_clk -source [get_ports CLK100MHZ] -divide_by 4 [get_pins pixel_div4_reg/Q]
 set_property -dict {PACKAGE_PIN C12 IOSTANDARD LVCMOS33} [get_ports {CPU_RESETN}]
 set_property -dict {PACKAGE_PIN P18 IOSTANDARD LVCMOS33} [get_ports {BTND}]
 set_property -dict {PACKAGE_PIN N17 IOSTANDARD LVCMOS33} [get_ports {BTNC}]

@@ -11,6 +11,8 @@ module keyboard_controls (
     output reg [2:0] seed_value,
     output reg start_press,
     output reg restart_press,
+    output reg menu_up,
+    output reg menu_down,
     output reg keyboard_seen
 );
     reg [17:0] held;
@@ -49,12 +51,16 @@ module keyboard_controls (
             seed_value <= 0;
             start_press <= 0;
             restart_press <= 0;
+            menu_up <= 0;
+            menu_down <= 0;
             keyboard_seen <= 0;
         end else begin
             color_press <= 0;
             seed_valid <= 0;
             start_press <= 0;
             restart_press <= 0;
+            menu_up <= 0;
+            menu_down <= 0;
 
             if (byte_valid) begin
                 prefix_age <= 0;
@@ -76,7 +82,13 @@ module keyboard_controls (
                 end else if (byte_data == 8'hf0) begin
                     release_key <= 1;
                 end else begin
-                    if ((!extended || key_index == START_KEY) && key_index != UNMAPPED) begin
+                    if (extended && (byte_data == 8'h75 || byte_data == 8'h72)) begin
+                        keyboard_seen <= 1;
+                        if (!release_key) begin
+                            if (byte_data == 8'h75) menu_up <= 1;
+                            else menu_down <= 1;
+                        end
+                    end else if ((!extended || key_index == START_KEY) && key_index != UNMAPPED) begin
                         keyboard_seen <= 1;
                         if (release_key) begin
                             held[key_index] <= 0;

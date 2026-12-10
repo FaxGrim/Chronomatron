@@ -32,9 +32,19 @@ module chronomatron_top #(
         else reset_sync <= {reset_sync[1:0],1'b0};
     wire reset = reset_sync[2];
 
-    wire ms_tick, pixel_tick;
+    // The video pipeline consumes one complete pixel per 25 MHz clock.
+    // Keep the divider running during reset so the synchronous VGA reset is sampled.
+    reg pixel_div2 = 0;
+    (* KEEP = "TRUE" *) reg pixel_div4 = 0;
+    always @(posedge clk) begin
+        pixel_div2 <= ~pixel_div2;
+        if (pixel_div2) pixel_div4 <= ~pixel_div4;
+    end
+    (* CLOCK_BUFFER_TYPE = "BUFG" *) wire pixel_clk;
+    assign pixel_clk = pixel_div4;
+    wire ms_tick;
     clock_timer #(.CLOCKS_PER_MS(CLOCKS_PER_MS)) timing (
-        .clk(clk), .reset(reset), .ms_tick(ms_tick), .pixel_tick(pixel_tick)
+        .clk(clk), .reset(reset), .ms_tick(ms_tick), .pixel_tick()
     );
 
     // All sixteen slide switches + two control pushbuttons are debounced.
@@ -50,7 +60,7 @@ module chronomatron_top #(
     wire [2:0] switch_seed_index = stable[10:8];
 
     wire [7:0] ps2_byte, key_colors;
-    wire ps2_valid, key_seed_valid, key_start, key_restart, keyboard_seen;
+    wire ps2_valid, key_seed_valid, key_start, key_restart, key_menu_up, key_menu_down, keyboard_seen;
     wire [2:0] key_seed_index;
     ps2_receiver serial_input (
         .clk(clk), .reset(reset), .ps2_clk(PS2_CLK), .ps2_data(PS2_DATA),
@@ -60,12 +70,50 @@ module chronomatron_top #(
         .clk(clk), .reset(reset), .ms_tick(ms_tick), .byte_data(ps2_byte),
         .byte_valid(ps2_valid), .color_press(key_colors), .seed_valid(key_seed_valid),
         .seed_value(key_seed_index), .start_press(key_start),
-        .restart_press(key_restart), .keyboard_seen(keyboard_seen)
+        .restart_press(key_restart), .menu_up(key_menu_up), .menu_down(key_menu_down),
+        .keyboard_seen(keyboard_seen)
     );
     wire start = rising[16] || key_start;
     wire restart = rising[17] || key_restart;
 
+    // Live active input source for the VGA badge & small switch toast.
+    // LED[15] still tracks latched keyboard_seen for hardware/testbench compatibility.
+    reg input_is_kb;
+    always @(posedge clk) begin
+        if (reset)
+            input_is_kb <= 1'b0;
+        else if (ps2_valid)
+            input_is_kb <= (ps2_byte != 8'haa);
+        else if (rising != 18'd0)
+            input_is_kb <= 1'b0;
+    end
+
     wire [3:0] state;
+    // Main Menu cursor (0=START, 1=SCOREBOARD, 2=EXIT) and view (0=MAIN, 1=SCOREBOARD, 2=EXIT).
+    // Always resets to START when entering CM_MENU so BTND starts immediately.
+    reg [1:0] menu_cursor, menu_view;
+    always @(posedge clk) begin
+        if (reset || state != `CM_MENU) begin
+            menu_cursor <= 2'd0;
+            menu_view <= 2'd0;
+        end else if (menu_view != 2'd0) begin
+            if (start || restart || key_menu_up || key_menu_down) begin
+                menu_view <= 2'd0;
+                menu_cursor <= 2'd0;
+            end
+        end else begin
+            if (restart || key_menu_down)
+                menu_cursor <= (menu_cursor == 2'd2) ? 2'd0 : (menu_cursor + 2'd1);
+            else if (key_menu_up)
+                menu_cursor <= (menu_cursor == 2'd0) ? 2'd2 : (menu_cursor - 2'd1);
+            else if (start && menu_cursor == 2'd1)
+                menu_view <= 2'd1;
+            else if (start && menu_cursor == 2'd2)
+                menu_view <= 2'd2;
+        end
+    end
+    wire fsm_start = (state == `CM_MENU) ? (start && menu_view == 2'd0 && menu_cursor == 2'd0) : start;
+    wire fsm_restart = (state == `CM_MENU) ? 1'b0 : restart;
     reg [2:0] previous_switch_seed, keyboard_seed_index;
     reg [2:0] active_fixed_index;
     reg keyboard_seed_selected;
@@ -80,10 +128,10 @@ module chronomatron_top #(
             keyboard_seed_selected <= 0;
         end else begin
             previous_switch_seed <= switch_seed_index;
-            if (start && (state == `CM_MENU || state == `CM_COMPLETE ||
+            if (fsm_start && (state == `CM_MENU || state == `CM_COMPLETE ||
                           state == `CM_GAME_OVER))
                 active_fixed_index <= key_seed_valid ? key_seed_index : menu_fixed_index;
-            if (state != `CM_MENU || restart)
+            if (state != `CM_MENU || fsm_restart)
                 keyboard_seed_selected <= 0;
             else if (key_seed_valid) begin
                 keyboard_seed_index <= key_seed_index;
@@ -118,7 +166,7 @@ module chronomatron_top #(
         .INPUT_LIMIT_L1_MS(INPUT_LIMIT_L1_MS),
         .INPUT_LIMIT_STEP_MS(INPUT_LIMIT_STEP_MS)
     ) game (
-        .clk(clk), .reset(reset), .ms_tick(ms_tick), .start(start), .restart(restart),
+        .clk(clk), .reset(reset), .ms_tick(ms_tick), .start(fsm_start), .restart(fsm_restart),
         .switches_clear(switches_clear), .requested_seed(selected_seed),
         .requested_fixed_mode(selected_fixed_mode), .generator_done(generator_done),
         .answer_count(answer_count), .multiple_inputs(multiple_inputs),
@@ -149,6 +197,28 @@ module chronomatron_top #(
         .clk(clk), .reset(reset), .level_passed(level_passed),
         .reset_streak(reset_streak), .streak(streak), .total_wins(total_wins)
     );
+
+    // Preserve submitted colors for WRONG/GAME_OVER recap (no spoilers) and session bests.
+    reg [23:0] last_answer;
+    reg [3:0] last_answer_count, best_streak;
+    reg [16:0] best_time_ms;
+    always @(posedge clk) begin
+        if (reset) begin
+            last_answer <= 24'd0;
+            last_answer_count <= 4'd0;
+            best_streak <= 4'd0;
+            best_time_ms <= 17'h1ffff;
+        end else begin
+            if (state == `CM_INPUT || state == `CM_CHECK) begin
+                last_answer <= answer;
+                last_answer_count <= answer_count;
+            end
+            if (streak > best_streak)
+                best_streak <= streak;
+            if (level_passed && input_elapsed_ms < best_time_ms)
+                best_time_ms <= input_elapsed_ms;
+        end
+    end
     wire [3:0] level_number = {1'b0,level} + 4'd1;
     // Physical 7-segment layout, from AN7 (left) to AN0 (right):
     //  [seed hex digits 15:0] [fixed seed number] [level] [streak] [lives]
@@ -172,8 +242,8 @@ module chronomatron_top #(
     // The current ROM/LFSR-generated show_color MUST NOT drive LD0..LD7.
     wire [7:0] led_colors =
         (state == `CM_INPUT || state == `CM_CHECK ||
-         state == `CM_LEVEL_CLEAR || state == `CM_WRONG ||
-         state == `CM_GAME_OVER) ? (stable[7:0] | used) : 8'b0;
+         state == `CM_LEVEL_CLEAR || state == `CM_COMPLETE ||
+         state == `CM_WRONG || state == `CM_GAME_OVER) ? (stable[7:0] | used) : 8'b0;
     assign LED = {keyboard_seen, state == `CM_LEVEL_CLEAR || state == `CM_COMPLETE,
                   state == `CM_WRONG || state == `CM_RETRY_INPUT ||
                   state == `CM_GAME_OVER, state == `CM_INPUT, answer_count,
@@ -192,27 +262,38 @@ module chronomatron_top #(
     wire [11:0] pixel_rgb;
     wire display_fixed_mode = state == `CM_MENU ? selected_fixed_mode : run_fixed_mode;
     vga_sync video_timing (
-        .clk(clk), .reset(reset), .pixel_tick(pixel_tick), .x(x), .y(y),
+        .clk(pixel_clk), .reset(reset), .pixel_tick(1'b1), .x(x), .y(y),
         .active_video(active_video), .hsync(hsync), .vsync(vsync), .frame_end(frame_end)
     );
     game_renderer video (
-        .clk(clk), .reset(reset), .frame_end(frame_end), .x(x), .y(y),
-        .state(state), .seed(display_seed), .seed_number(display_seed_number),
+        .clk(pixel_clk), .reset(reset), .frame_end(frame_end), .x(x), .y(y),
+        .state(state), .menu_cursor(menu_cursor), .menu_view(menu_view),
+        .seed(display_seed), .seed_number(display_seed_number),
         .fixed_mode(display_fixed_mode),
         .level(level), .countdown(countdown), .color_id(show_color),
         .show_index(show_index), .answer_count(answer_count), .used(used),
+        .submitted_answer(last_answer), .submitted_count(last_answer_count),
         .failed_mask(failed_mask), .timed_out(timed_out),
         .input_left_ms(input_left_ms), .input_elapsed_ms(input_elapsed_ms),
-        .lives(lives), .streak(streak), .total_wins(total_wins),
-        .keyboard_seen(keyboard_seen), .rgb(pixel_rgb)
+        .lives(lives), .streak(streak), .best_streak(best_streak),
+        .best_time_ms(best_time_ms), .total_wins(total_wins),
+        .keyboard_seen(input_is_kb), .rgb(pixel_rgb)
     );
-    always @(posedge clk) begin
+    // Delay blanking and sync by the tile, palette and RGB pipeline stages.
+    reg [2:0] active_pipe, hsync_pipe, vsync_pipe;
+    always @(posedge pixel_clk) begin
         if (reset) begin
+            active_pipe <= 3'b000;
+            hsync_pipe <= 3'b111;
+            vsync_pipe <= 3'b111;
             {VGA_R,VGA_G,VGA_B} <= 0;
             {VGA_HS,VGA_VS} <= 2'b11;
-        end else if (pixel_tick) begin
-            {VGA_R,VGA_G,VGA_B} <= active_video ? pixel_rgb : 12'h000;
-            {VGA_HS,VGA_VS} <= {hsync,vsync};
+        end else begin
+            active_pipe <= {active_pipe[1:0],active_video};
+            hsync_pipe <= {hsync_pipe[1:0],hsync};
+            vsync_pipe <= {vsync_pipe[1:0],vsync};
+            {VGA_R,VGA_G,VGA_B} <= active_pipe[2] ? pixel_rgb : 12'h000;
+            {VGA_HS,VGA_VS} <= {hsync_pipe[2],vsync_pipe[2]};
         end
     end
 endmodule
