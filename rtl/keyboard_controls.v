@@ -13,6 +13,7 @@ module keyboard_controls (
     output reg restart_press,
     output reg menu_up,
     output reg menu_down,
+    output reg key_activity,
     output reg keyboard_seen
 );
     reg [17:0] held;
@@ -53,6 +54,7 @@ module keyboard_controls (
             restart_press <= 0;
             menu_up <= 0;
             menu_down <= 0;
+            key_activity <= 0;
             keyboard_seen <= 0;
         end else begin
             color_press <= 0;
@@ -61,6 +63,7 @@ module keyboard_controls (
             restart_press <= 0;
             menu_up <= 0;
             menu_down <= 0;
+            key_activity <= 0;
 
             if (byte_valid) begin
                 prefix_age <= 0;
@@ -82,6 +85,8 @@ module keyboard_controls (
                 end else if (byte_data == 8'hf0) begin
                     release_key <= 1;
                 end else begin
+                    if (!release_key)
+                        key_activity <= 1;
                     if (extended && (byte_data == 8'h75 || byte_data == 8'h72)) begin
                         keyboard_seen <= 1;
                         if (!release_key) begin

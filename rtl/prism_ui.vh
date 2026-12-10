@@ -16,7 +16,8 @@ end
 wire toast_area = toast_frames!=0 && x>=248 && x<392 && y>=46 && y<68;
 wire retry_screen = frame_state==`CM_RETRY_INPUT;
 wire keep_mirror = retry_screen && x>=288 && x<352 && y>=34;
-wire use_design = !toast_area && (scene!=SECONDARY || (y<64 && !keep_mirror) || (y>=460 && !retry_screen));
+wire use_design = !frame_title_active && !toast_area &&
+    (scene!=SECONDARY || (y<64 && !keep_mirror) || (y>=460 && !retry_screen));
 reg design1, design2;
 reg [5:0] offset1;
 reg [8:0] pixel_x1, pixel_x2;

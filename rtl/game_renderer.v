@@ -5,6 +5,7 @@ module game_renderer (
     input wire clk,
     input wire reset,
     input wire frame_end,
+    input wire title_active,
     input wire [9:0] x, y,
     input wire [3:0] state,
     input wire [1:0] menu_cursor,
@@ -72,7 +73,9 @@ module game_renderer (
         ROW_SB_LBL_0   = 5'd26,
         ROW_SB_LBL_1   = 5'd27,
         ROW_SB_LBL_2   = 5'd28,
-        ROW_SB_LBL_3   = 5'd29;
+        ROW_SB_LBL_3   = 5'd29,
+        ROW_TITLE_PROMPT = 5'd30,
+        ROW_TITLE_SUBTITLE = 5'd31;
 
     // Frame-latched game state snapshot (taken cleanly during vertical blanking).
     reg [3:0] frame_state, frame_answer_count, frame_submitted_count;
@@ -90,8 +93,25 @@ module game_renderer (
     reg [7:0] frame_used;
     reg [11:0] frame_wins;
     reg frame_keyboard, has_frame_snapshot;
+    reg frame_title_active;
     reg [6:0] toast_frames;
     reg [1:0] frame_lives;
+
+    (* rom_style = "block" *) reg [12:0] title_logo_mem [0:2879];
+    initial $readmemh("prism_logo.mem", title_logo_mem);
+    wire title_logo_area = frame_title_active && x >= 10'd32 && x < 10'd608 &&
+                           y >= 10'd64 && y < 10'd144;
+    wire [8:0] title_logo_x = (x - 10'd32) >> 2;
+    wire [4:0] title_logo_y = (y - 10'd64) >> 2;
+    wire [11:0] title_logo_addr = {title_logo_y, 7'b0} +
+                                  {3'b0, title_logo_y, 4'b0} +
+                                  {3'b0, title_logo_x};
+    wire [9:0] title_marker_x = 10'd96 + {frame_anim, 3'b0};
+    reg [12:0] title_logo_q1, title_logo_q2;
+    always @(posedge clk) begin
+        title_logo_q1 <= title_logo_mem[title_logo_area ? title_logo_addr : 12'd0];
+        title_logo_q2 <= title_logo_q1;
+    end
 
     always @(posedge clk) begin
         if (reset) begin
@@ -119,6 +139,7 @@ module game_renderer (
             frame_best_streak <= 4'd0;
             frame_wins <= 12'd0;
             frame_keyboard <= 1'b0;
+            frame_title_active <= title_active;
             has_frame_snapshot <= 1'b0;
             toast_frames <= 7'd0;
             frame_lives <= 2'd3;
@@ -147,6 +168,7 @@ module game_renderer (
             frame_best_streak <= best_streak;
             frame_wins <= total_wins;
             frame_keyboard <= keyboard_seen;
+            frame_title_active <= title_active;
             has_frame_snapshot <= 1'b1;
             if (has_frame_snapshot && keyboard_seen != frame_keyboard)
                 toast_frames <= 7'd120; // ~2 seconds compact switch toast
@@ -448,7 +470,47 @@ module game_renderer (
         // =====================================================================
         // SCREEN DISPATCH BY GAME STATE
         // =====================================================================
-        if (frame_state == `CM_MENU) begin
+        if (frame_title_active) begin
+            base = BG_NIGHT;
+
+            if (x >= 10'd72 && x < 10'd568 &&
+                ((y >= 10'd44 && y < 10'd48) || (y >= 10'd156 && y < 10'd160)))
+                base = EDGE;
+            if (((x >= 10'd72 && x < 10'd76) || (x >= 10'd564 && x < 10'd568)) &&
+                y >= 10'd44 && y < 10'd160)
+                base = EDGE;
+            if (x >= 10'd72 && x < 10'd568 &&
+                ((y >= 10'd42 && y < 10'd44) || (y >= 10'd160 && y < 10'd162)) &&
+                x[4:0] == 5'd0)
+                base = COOL;
+
+            if (x >= 10'd96 && x < 10'd608 && y >= 10'd210 && y < 10'd212)
+                base = LINE;
+            if (x >= 10'd96 && x < 10'd608 && y >= 10'd206 && y < 10'd216 &&
+                x[4:0] == 5'd0)
+                base = EDGE_LIGHT;
+            if (x >= title_marker_x && x < title_marker_x + 10'd4 &&
+                y >= 10'd206 && y < 10'd216)
+                base = ACCENT;
+
+            if (x >= 10'd144 && x < 10'd496 && y >= 10'd278 && y < 10'd292) begin
+                row = ROW_TITLE_PROMPT;
+                lx = x - 10'd144;
+                ly = y - 10'd278;
+                cell_slot = lx[9:4];
+                glyph_x = lx[3:1];
+                glyph_y = ly[3:1];
+                ink = frame_anim[4] ? ACCENT : TEXT_WHITE;
+            end else if (x >= 10'd220 && x < 10'd420 && y >= 10'd318 && y < 10'd326) begin
+                row = ROW_TITLE_SUBTITLE;
+                lx = x - 10'd220;
+                ly = y - 10'd318;
+                cell_slot = lx[9:3];
+                glyph_x = lx[2:0];
+                glyph_y = ly[2:0];
+                ink = TEXT_MUTED;
+            end
+        end else if (frame_state == `CM_MENU) begin
             if (frame_menu_view == 2'd0) begin
                 // ----- MAIN MENU (PDF Page 1 + Ref Image 4 + DJ Prism) -----
                 // Read-only board seed status. Keep its text to one glyph row.
@@ -1190,7 +1252,7 @@ module game_renderer (
         // GLOBAL TOP-RIGHT HUD: 3 HEARTS + PERSISTENT INPUT BADGE + SMALL TOAST
         // =====================================================================
         // 3 Pixel Hearts (x=520..592, y=14..30)
-        if (x >= 10'd520 && x < 10'd592 && y >= 10'd14 && y < 10'd30 &&
+        if (!frame_title_active && x >= 10'd520 && x < 10'd592 && y >= 10'd14 && y < 10'd30 &&
             heart_slot < 2'd3 && heart_local_x < 10'd20 && heart_x < 4'd10 &&
             (heart_bits & (10'b1000000000 >> heart_x)) != 10'd0) begin
             fg_en = 1'b1;
@@ -1198,7 +1260,7 @@ module game_renderer (
         end
 
         // Persistent Right-Side Input Badge (x=496..616, y=38..58) - ONLY active device shown
-        if (x >= 10'd496 && x < 10'd616 && y >= 10'd38 && y < 10'd58) begin
+        if (!frame_title_active && x >= 10'd496 && x < 10'd616 && y >= 10'd38 && y < 10'd58) begin
             row = ROW_NONE;
             if (x < 10'd498 || x >= 10'd614 || y < 10'd40 || y >= 10'd56)
                 base = EDGE;
@@ -1223,7 +1285,8 @@ module game_renderer (
         end
 
         // Small Non-Blocking Switch Toast Banner (x=248..392, y=46..68, ~2s on switch)
-        if (toast_frames != 7'd0 && x >= 10'd248 && x < 10'd392 && y >= 10'd46 && y < 10'd68) begin
+        if (!frame_title_active && toast_frames != 7'd0 &&
+            x >= 10'd248 && x < 10'd392 && y >= 10'd46 && y < 10'd68) begin
             row = ROW_NONE;
             if (x < 10'd250 || x >= 10'd390 || y < 10'd48 || y >= 10'd66)
                 base = EDGE;
@@ -1467,6 +1530,8 @@ module game_renderer (
     reg [11:0] s2_fg_col;
 
     localparam [159:0] MENU_SUB_TXT = "DJ PRISM / NIGHT MIX";
+    localparam [175:0] TITLE_PROMPT_TXT = "PRESS ANY KEY TO START";
+    localparam [199:0] TITLE_SUBTITLE_TXT = "A MEMORY GAME ACROSS TIME";
     localparam [87:0]  SB_LBL0_TXT  = "TOTAL WINS ";
     localparam [87:0]  SB_LBL1_TXT  = "BEST STREAK";
     localparam [87:0]  SB_LBL2_TXT  = "BEST TIME  ";
@@ -1503,6 +1568,10 @@ module game_renderer (
             ROW_SB_LBL_1:   character = (s1_slot < 6'd11) ? SB_LBL1_TXT[87 - {s1_slot[3:0], 3'b000} -: 8] : 8'h00;
             ROW_SB_LBL_2:   character = (s1_slot < 6'd11) ? SB_LBL2_TXT[87 - {s1_slot[3:0], 3'b000} -: 8] : 8'h00;
             ROW_SB_LBL_3:   character = (s1_slot < 6'd11) ? SB_LBL3_TXT[87 - {s1_slot[3:0], 3'b000} -: 8] : 8'h00;
+            ROW_TITLE_PROMPT: character = (s1_slot < 6'd22) ?
+                                TITLE_PROMPT_TXT[175 - {s1_slot, 3'b000} -: 8] : 8'h00;
+            ROW_TITLE_SUBTITLE: character = (s1_slot < 6'd25) ?
+                                TITLE_SUBTITLE_TXT[199 - {s1_slot, 3'b000} -: 8] : 8'h00;
             ROW_TILE_NUM:   character = digit({1'b0, s1_slot[2:0]} + 4'd1); // 1..8 per PDF Page 4
             ROW_TILE_SW: begin
                 case (sw_char_idx)
@@ -1551,7 +1620,9 @@ module game_renderer (
     font5x7 font (.character(s2_character), .column(s2_x), .row(s2_y), .pixel(glyph_on));
     `include "prism_ui.vh"
     always @(posedge clk)
-        rgb <= design2 ? (design_glyph ? ink2 : board_area2 ? (board_bit2 ? 12'hca9 : 12'h223) : design_color) : s2_fg_en ? s2_fg_col : glyph_on ? s2_ink : s2_base;
+        rgb <= title_logo_q2[12] ? title_logo_q2[11:0] :
+               design2 ? (design_glyph ? ink2 : board_area2 ? (board_bit2 ? 12'hca9 : 12'h223) : design_color) :
+               s2_fg_en ? s2_fg_col : glyph_on ? s2_ink : s2_base;
 endmodule
 
 
@@ -1651,6 +1722,7 @@ module chronomatron_stage_art (
     reg hud_zone_q;
     reg light_beam_q;
     reg showcase_q;
+    reg result_q;
     reg [3:0] asset_color_q;
     always @(posedge clk) begin
         hero_on_q <= hero_on;
@@ -1662,6 +1734,7 @@ module chronomatron_stage_art (
         hud_zone_q <= hud_zone;
         light_beam_q <= light_beam;
         showcase_q <= showcase;
+        result_q <= result;
         asset_color_q <= asset_color;
     end
     function [11:0] stage_palette;
@@ -1949,7 +2022,7 @@ module chronomatron_stage_art (
                  gantry_q ? 12'h568 :
                  suspension_q ? 12'h89a :
                  light_beam_q ? 12'h325 :
-                 showcase_q ? haze_palette(environment_ink) :
+                 (showcase_q || result_q) ? haze_palette(environment_ink) :
                  stage_palette(environment_ink);
 endmodule
 

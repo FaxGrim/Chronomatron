@@ -44,7 +44,7 @@ foreach src [lsort [glob -nocomplain [file join $chron_rtl *.v]]] {
         puts "Chronomatron: added source [file tail $src]"
     }
 }
-foreach asset {prism_ui.vh prism_map.mem prism_tiles.mem} {
+foreach asset {prism_ui.vh prism_map.mem prism_tiles.mem prism_logo.mem} {
     set src [file join $chron_rtl $asset]
     if {![llength [get_files -quiet $src]]} { add_files -fileset sources_1 -norecurse $src }
 }

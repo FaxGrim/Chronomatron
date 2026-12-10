@@ -154,6 +154,15 @@ module tb_chronomatron;
     reg [15:0] captured_random;
     initial begin
         ticks(5);reset_n=1;ticks(SETTLE*2);
+        if (!dut.title_active || dut.state !== `CM_MENU)
+            $fatal(1,"Power-on must show the title screen over the main menu");
+        tap_key(8'h66);
+        if (dut.title_active || dut.state !== `CM_MENU)
+            $fatal(1,"An unmapped keyboard key must dismiss the title without starting a game");
+        reset_n=0;ticks(5);reset_n=1;ticks(SETTLE*2);
+        tap_key(8'h5a);
+        if (dut.title_active || dut.state !== `CM_MENU)
+            $fatal(1,"Enter must dismiss the title without also starting a game");
         total_clears=0;
         sw[15]=1;
         ticks(SETTLE);
